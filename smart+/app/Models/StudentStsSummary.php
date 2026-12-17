@@ -25,6 +25,8 @@ class StudentStsSummary extends Model
         'total_subjects_count',
         'status',
         'catatan_wali_kelas',
+        'kokurikuler',
+        'ekstrakurikuler',
     ];
 
     protected $casts = [
@@ -37,6 +39,8 @@ class StudentStsSummary extends Model
         'uas_completed_subjects_count' => 'integer',
         'completed_subjects_count' => 'integer',
         'total_subjects_count' => 'integer',
+        'kokurikuler' => 'array',
+        'ekstrakurikuler' => 'array',
     ];
 
     public function siswa()

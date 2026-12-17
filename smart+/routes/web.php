@@ -58,6 +58,10 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/kalender', [KalenderController::class, 'index'])->name('kalender.index');
 });
 
+// Verifikasi Publik QR Code Arsip Rapor Digital
+Route::get('/verifikasi-rapor/{token}', [\App\Http\Controllers\Public\RaporVerificationController::class, 'show'])
+    ->name('rapor.verify');
+
 // --- E-Rapor Akademik Terintegrasi ---
 Route::prefix('erapor')->name('erapor.')->middleware(['auth', 'role:super_admin,admin_sekolah,guru,kepala_sekolah,akun_demo'])->group(function () {
     Route::get('/', [\App\Http\Controllers\Erapor\EraporDashboardController::class, 'index'])
@@ -109,7 +113,11 @@ Route::prefix('erapor')->name('erapor.')->middleware(['auth', 'role:super_admin,
             Route::get('/pengaturan', [\App\Http\Controllers\Erapor\CetakRaporController::class, 'pengaturan'])->name('pengaturan');
             Route::post('/pengaturan', [\App\Http\Controllers\Erapor\CetakRaporController::class, 'updatePengaturan'])->name('update-pengaturan');
             Route::post('/pengaturan/homerooms', [\App\Http\Controllers\Erapor\CetakRaporController::class, 'updateHomerooms'])->name('update-homerooms');
+            Route::post('/arsipkan-kelas', [\App\Http\Controllers\Erapor\CetakRaporController::class, 'archiveClass'])->name('archive-class');
         });
+        Route::post('/batalkan-finalisasi', [\App\Http\Controllers\Erapor\CetakRaporController::class, 'unarchiveClass'])
+            ->middleware('role:super_admin,admin_sekolah,kepala_sekolah')
+            ->name('unarchive-class');
         Route::get('/siswa/{siswa}', [\App\Http\Controllers\Erapor\CetakRaporController::class, 'printSiswa'])->name('siswa');
         Route::get('/kelas/{kelas}', [\App\Http\Controllers\Erapor\CetakRaporController::class, 'printKelas'])->name('kelas');
     });
@@ -117,6 +125,7 @@ Route::prefix('erapor')->name('erapor.')->middleware(['auth', 'role:super_admin,
     // Capaian Pembelajaran & Deskripsi Kompetensi Kurikulum Merdeka
     Route::prefix('capaian-kompetensi')->name('capaian.')->group(function () {
         Route::get('/', [\App\Http\Controllers\Erapor\CapaianKompetensiController::class, 'index'])->name('index');
+        Route::post('/master-cp', [\App\Http\Controllers\Erapor\CapaianKompetensiController::class, 'saveMasterCp'])->name('master-cp.save');
         Route::post('/save', [\App\Http\Controllers\Erapor\CapaianKompetensiController::class, 'save'])->name('save');
         Route::post('/auto-generate', [\App\Http\Controllers\Erapor\CapaianKompetensiController::class, 'autoGenerate'])->name('auto-generate');
     });

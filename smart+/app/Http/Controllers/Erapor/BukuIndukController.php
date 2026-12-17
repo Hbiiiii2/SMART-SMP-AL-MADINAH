@@ -7,12 +7,14 @@ use App\Models\AbsensiSiswa;
 use App\Models\EraporAuditLog;
 use App\Models\MataPelajaran;
 use App\Models\PengaturanSekolah;
+use App\Models\RaporArchive;
 use App\Models\RiwayatKelasSiswa;
 use App\Models\Siswa;
 use App\Models\StudentStsSummary;
 use App\Models\SubjectGradeSummary;
 use App\Models\TahunAjaran;
 use App\Services\EraporExportService;
+use App\Services\RaporArchiveService;
 use Illuminate\Http\Request;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -33,7 +35,6 @@ class BukuIndukController extends Controller
         $kelasFilter = $request->get('kelas', 'semua');
         $tahunFilter = $request->get('tahun_ajaran_id', 'semua');
 
-        // High-level Statistics for School Archive
         $totalStudents = Siswa::count();
         $activeStudents = Siswa::where('kelas', 'not like', '%alumni%')
             ->where('kelas', 'not like', '%lulus%')
@@ -43,14 +44,17 @@ class BukuIndukController extends Controller
                 ->orWhere('kelas', 'like', '%lulus%');
         })->count();
         $totalGradesRecorded = SubjectGradeSummary::count();
+        $totalArchivedRapors = RaporArchive::count();
 
-        // Query students with relations
-        $query = Siswa::query()->with(['tahunAjaran', 'riwayatKelas.tahunAjaran']);
+        $query = Siswa::query()
+            ->with(['tahunAjaran', 'riwayatKelas.tahunAjaran'])
+            ->withCount('raporArchives');
 
         if (!empty($search)) {
             $query->where(function ($q) use ($search) {
                 $q->where('nama_lengkap', 'like', "%{$search}%")
-                    ->orWhere('nisn', 'like', "%{$search}%");
+                    ->orWhere('nisn', 'like', "%{$search}%")
+                    ->orWhere('nis', 'like', "%{$search}%");
             });
         }
 
@@ -65,7 +69,10 @@ class BukuIndukController extends Controller
         }
 
         if ($kelasFilter !== 'semua' && !empty($kelasFilter)) {
-            $query->where('kelas', $kelasFilter);
+            $query->where(function ($q) use ($kelasFilter) {
+                $q->where('kelas', $kelasFilter)
+                    ->orWhereHas('riwayatKelas', fn ($r) => $r->where('kelas', $kelasFilter));
+            });
         }
 
         if ($tahunFilter !== 'semua' && !empty($tahunFilter)) {
@@ -79,37 +86,16 @@ class BukuIndukController extends Controller
 
         $students = $query->orderBy('kelas')->orderBy('nama_lengkap')->paginate(20)->withQueryString();
 
-        // Calculate cumulative averages for students in the current page
-        $studentIds = $students->pluck('id');
-        $summariesByStudent = SubjectGradeSummary::whereIn('siswa_id', $studentIds)
-            ->where(function ($q) {
-                $q->whereNotNull('sts_score')
-                    ->orWhereNotNull('uas_score')
-                    ->orWhereNotNull('final_score');
-            })
-            ->get()
-            ->groupBy('siswa_id');
+        $cumulativeByStudent = app(RaporArchiveService::class)->resolveCumulativeStatsForStudents($students->getCollection());
 
         $studentStats = [];
         foreach ($students as $s) {
-            $scores = $summariesByStudent[$s->id] ?? collect();
-            $uasPeriods = $scores
-                ->groupBy(fn ($item) => $item->tahun_ajaran_id . '_' . $item->semester)
-                ->map(fn ($group) => $group->whereNotNull('uas_score')->isNotEmpty());
-
-            $effectiveScores = $scores->map(function ($item) use ($uasPeriods) {
-                $pKey = $item->tahun_ajaran_id . '_' . $item->semester;
-                return ($uasPeriods[$pKey] ?? false)
-                    ? ($item->final_score ?? $item->sts_score)
-                    : ($item->sts_score ?? $item->final_score);
-            })->filter(fn ($v) => $v !== null);
-
-            $avg = $effectiveScores->isNotEmpty() ? round($effectiveScores->avg(), 1) : null;
+            $stat = $cumulativeByStudent[$s->id] ?? ['cumulative_avg' => null, 'grades_count' => 0];
             $periodsCount = $s->riwayatKelas->count();
             $studentStats[$s->id] = [
-                'cumulative_avg' => $avg,
+                'cumulative_avg' => $stat['cumulative_avg'],
                 'periods_count' => $periodsCount,
-                'grades_count' => $effectiveScores->count(),
+                'grades_count' => $stat['grades_count'],
             ];
         }
 
@@ -130,6 +116,7 @@ class BukuIndukController extends Controller
             'activeStudents' => $activeStudents,
             'alumniStudents' => $alumniStudents,
             'totalGradesRecorded' => $totalGradesRecorded,
+            'totalArchivedRapors' => $totalArchivedRapors,
         ]);
     }
 
@@ -163,6 +150,10 @@ class BukuIndukController extends Controller
             ->get()
             ->keyBy(fn ($item) => $item->tahun_ajaran_id . '_' . $item->semester);
 
+        $archives = RaporArchive::where('siswa_id', $siswa->id)
+            ->get()
+            ->keyBy(fn ($a) => "{$a->tahun_ajaran_id}_{$a->semester}_{$a->jenis_rapor}");
+
         $uasPeriodMap = [];
         foreach ($periods as $p) {
             $pKey = $p->tahun_ajaran_id . '_' . $p->semester;
@@ -183,25 +174,28 @@ class BukuIndukController extends Controller
 
         $schoolSettings = PengaturanSekolah::first();
 
-        $allScores = $allSummaries->map(function ($s) use ($uasPeriodMap) {
-            $pKey = $s->tahun_ajaran_id . '_' . $s->semester;
-            return ($uasPeriodMap[$pKey] ?? false)
-                ? ($s->final_score ?? $s->sts_score)
-                : ($s->sts_score ?? $s->final_score);
-        })->filter(fn ($v) => $v !== null);
-
-        $cumulativeAvg = $allScores->isNotEmpty() ? round($allScores->avg(), 2) : null;
+        $transcriptData = app(RaporArchiveService::class)->resolveTranscriptDataForStudent(
+            $siswa,
+            $periods,
+            $allSummaries,
+            $stsSummaries,
+            $archives,
+            $uasPeriodMap
+        );
 
         return [
             'siswa' => $siswa,
             'periods' => $periods,
+            'archives' => $archives,
             'subjects' => $subjects,
             'allSummaries' => $allSummaries,
             'stsSummaries' => $stsSummaries,
             'uasPeriodMap' => $uasPeriodMap,
+            'transcriptScores' => $transcriptData['scores'],
+            'periodStats' => $transcriptData['period_stats'],
             'attendance' => $attResults,
             'schoolSettings' => $schoolSettings,
-            'cumulativeAvg' => $cumulativeAvg,
+            'cumulativeAvg' => $transcriptData['cumulative_avg'],
         ];
     }
 

@@ -64,18 +64,18 @@
             <p class="mt-2 text-xs text-gray-400">Arsip nilai tetap abadi & dapat dicetak</p>
         </div>
 
-        <!-- Nilai Terekam -->
+        <!-- Nilai Terekam & Arsip QR -->
         <div class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm dark:border-gray-800 dark:bg-white/[0.03]">
             <div class="flex items-center justify-between">
                 <div>
-                    <span class="text-xs font-medium text-gray-500 dark:text-gray-400">Nilai Mapel Terekam</span>
-                    <h3 class="mt-1 text-2xl font-bold text-purple-600 dark:text-purple-400">{{ number_format($totalGradesRecorded) }}</h3>
+                    <span class="text-xs font-medium text-gray-500 dark:text-gray-400">Arsip Rapor Digital (QR)</span>
+                    <h3 class="mt-1 text-2xl font-bold text-purple-600 dark:text-purple-400">{{ number_format($totalArchivedRapors ?? 0) }}</h3>
                 </div>
                 <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-purple-50 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400">
                     <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01"/></svg>
                 </div>
             </div>
-            <p class="mt-2 text-xs text-gray-400">Rekapitulasi STS & nilai akhir tersimpan</p>
+            <p class="mt-2 text-xs text-gray-400">{{ number_format($totalGradesRecorded) }} nilai mapel tersimpan</p>
         </div>
     </div>
 
@@ -191,6 +191,11 @@
                                 <div class="text-[11px] text-gray-400 dark:text-gray-500 mt-1">
                                     Tahun Masuk: {{ $s->tahunAjaran?->nama ?? '-' }}
                                 </div>
+                                @if(($s->rapor_archives_count ?? 0) > 0)
+                                    <span class="mt-1 inline-flex items-center gap-1 rounded-md bg-purple-50 px-2 py-0.5 text-[10px] font-bold text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">
+                                        ✓ {{ $s->rapor_archives_count }} Arsip QR
+                                    </span>
+                                @endif
                             </td>
                             <td class="py-3 px-4">
                                 @if($s->riwayatKelas->isNotEmpty())

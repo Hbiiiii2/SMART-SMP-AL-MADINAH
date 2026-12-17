@@ -60,7 +60,7 @@
                 <select name="tahun_ajaran_id" class="w-full rounded-xl border border-gray-300 p-2.5 text-sm dark:bg-gray-800 dark:border-gray-700 dark:text-white">
                     @foreach($allYears as $y)
                         <option value="{{ $y->id }}" {{ $targetYear->id == $y->id ? 'selected' : '' }}>
-                            {{ $y->tahun }} {{ $y->is_aktif ? '(Aktif)' : '' }}
+                            {{ $y->nama }} {{ $y->is_aktif ? '(Aktif)' : '' }}
                         </option>
                     @endforeach
                 </select>
@@ -107,6 +107,9 @@
                     <span id="batch_ai_icon">✨</span>
                     <span id="batch_ai_label">Generate Semua via AI</span>
                 </button>
+                <button type="button" onclick="applyKokurikulerTemplateAll()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 transition">
+                    Isi Template Kokurikuler Semua
+                </button>
             </div>
         @endunless
     </div>
@@ -144,9 +147,16 @@
                     </thead>
                     <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
                         @forelse($students as $idx => $s)
-                            @php
+                                @php
                                 $sts = $stsSummaries->get($s->id);
                                 $att = $attendances->get($s->id);
+                                $ekskulRows = old('ekskul.' . $s->id, is_array($sts?->ekstrakurikuler) ? $sts->ekstrakurikuler : []);
+                                $kokRaw = old('kokurikuler.' . $s->id, is_array($sts?->kokurikuler) ? $sts->kokurikuler : []);
+                                $kokKegiatan = trim((string) ($kokRaw['kegiatan'] ?? ($defaultKokurikulerKegiatan ?? 'Festival Bahasa')));
+                                $kokRingkasan = trim((string) ($kokRaw['ringkasan'] ?? ''));
+                                $kokDimensi = (isset($kokRaw['dimensi']) && is_array($kokRaw['dimensi']) && count($kokRaw['dimensi']) > 0)
+                                    ? $kokRaw['dimensi']
+                                    : ($defaultDimensi ?? []);
                                 $rataRata = !empty($hasUasScores)
                                     ? ($sts?->uas_average_score ?? $sts?->average_score)
                                     : ($sts?->average_score ?? $sts?->uas_average_score);
@@ -249,6 +259,111 @@
                                                 <span class="text-[11px] text-gray-400">Maks 300 karakter</span>
                                             </div>
                                         @endunless
+
+                                        <!-- Ekstrakurikuler & Kokurikuler (Halaman 1 & 2 Rapor UAS) -->
+                                        <div class="mt-2.5 space-y-2 rounded-xl border border-gray-100 bg-gray-50/70 p-2.5 dark:border-gray-800 dark:bg-gray-900/40">
+                                            <!-- Ekstrakurikuler -->
+                                            <div>
+                                                <div class="text-[11px] font-bold uppercase text-gray-600 dark:text-gray-300 mb-1.5">
+                                                    Ekstrakurikuler (Halaman 2 Rapor UAS)
+                                                </div>
+                                                <datalist id="ekskul_datalist_{{ $s->id }}">
+                                                    @foreach(($ekskulOptions ?? []) as $ekOpt)
+                                                        <option value="{{ $ekOpt }}">
+                                                    @endforeach
+                                                </datalist>
+                                                <div class="space-y-1.5">
+                                                    @for($ei = 0; $ei < 3; $ei++)
+                                                        @php
+                                                            $ekRow = $ekskulRows[$ei] ?? [];
+                                                            $ekNama = trim((string) ($ekRow['nama'] ?? ''));
+                                                            if ($ekNama === '-') $ekNama = '';
+                                                            $ekKet = trim((string) ($ekRow['keterangan'] ?? ''));
+                                                            if ($ekKet === '-') $ekKet = '';
+                                                        @endphp
+                                                        <div class="grid grid-cols-1 sm:grid-cols-12 gap-1.5 items-center">
+                                                            <input
+                                                                type="text"
+                                                                list="ekskul_datalist_{{ $s->id }}"
+                                                                name="ekskul[{{ $s->id }}][{{ $ei }}][nama]"
+                                                                value="{{ $ekNama }}"
+                                                                placeholder="Nama Ekskul {{ $ei + 1 }} (misal: Pramuka)"
+                                                                class="sm:col-span-4 rounded-lg border border-gray-300 bg-white px-2 py-1 text-xs text-gray-800 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                                                            >
+                                                            <input
+                                                                type="text"
+                                                                name="ekskul[{{ $s->id }}][{{ $ei }}][keterangan]"
+                                                                value="{{ $ekKet }}"
+                                                                placeholder="Keterangan capaian ekskul..."
+                                                                class="sm:col-span-8 rounded-lg border border-gray-300 bg-white px-2 py-1 text-xs text-gray-800 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                                                            >
+                                                        </div>
+                                                    @endfor
+                                                </div>
+                                            </div>
+
+                                            <!-- Kokurikuler (Profil Lulusan) -->
+                                            <details class="pt-2 border-t border-gray-200/70 dark:border-gray-800">
+                                                <summary class="cursor-pointer select-none text-[11px] font-bold uppercase text-emerald-700 dark:text-emerald-400 flex items-center justify-between">
+                                                    <span>Kokurikuler / Penguatan Profil Lulusan (Halaman 1 Rapor UAS)</span>
+                                                    <span class="text-[10px] font-normal text-gray-500">Klik untuk buka/edit</span>
+                                                </summary>
+                                                <div class="mt-2 space-y-2">
+                                                    <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                                        <div class="sm:col-span-5">
+                                                            <label class="block text-[10px] font-semibold text-gray-500 mb-0.5">Nama Kegiatan</label>
+                                                            <input
+                                                                type="text"
+                                                                name="kokurikuler[{{ $s->id }}][kegiatan]"
+                                                                value="{{ $kokKegiatan }}"
+                                                                placeholder="Festival Bahasa"
+                                                                class="kok-kegiatan w-full rounded-lg border border-gray-300 bg-white px-2 py-1 text-xs dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                                                            >
+                                                        </div>
+                                                        <div class="sm:col-span-7">
+                                                            <label class="block text-[10px] font-semibold text-gray-500 mb-0.5">Ringkasan Pembuka (Opsional)</label>
+                                                            <input
+                                                                type="text"
+                                                                name="kokurikuler[{{ $s->id }}][ringkasan]"
+                                                                value="{{ $kokRingkasan }}"
+                                                                placeholder="Otomatis dari kegiatan jika dikosongkan"
+                                                                class="w-full rounded-lg border border-gray-300 bg-white px-2 py-1 text-xs dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                                                            >
+                                                        </div>
+                                                    </div>
+
+                                                    <div class="space-y-1">
+                                                        @foreach($kokDimensi as $di => $dim)
+                                                            <div class="grid grid-cols-1 sm:grid-cols-12 gap-1.5 items-center">
+                                                                <input
+                                                                    type="text"
+                                                                    name="kokurikuler[{{ $s->id }}][dimensi][{{ $di }}][nama]"
+                                                                    value="{{ $dim['nama'] ?? '' }}"
+                                                                    placeholder="Dimensi"
+                                                                    class="sm:col-span-4 rounded-lg border border-gray-300 bg-white px-2 py-1 text-[11px] dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                                                                >
+                                                                <select
+                                                                    name="kokurikuler[{{ $s->id }}][dimensi][{{ $di }}][predikat]"
+                                                                    class="sm:col-span-3 rounded-lg border border-gray-300 bg-white px-2 py-1 text-[11px] font-semibold dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                                                                >
+                                                                    @php $curPred = $dim['predikat'] ?? 'berkembang'; @endphp
+                                                                    <option value="mahir" {{ $curPred === 'mahir' ? 'selected' : '' }}>mahir</option>
+                                                                    <option value="berkembang" {{ $curPred === 'berkembang' ? 'selected' : '' }}>berkembang</option>
+                                                                    <option value="mulai berkembang" {{ $curPred === 'mulai berkembang' ? 'selected' : '' }}>mulai berkembang</option>
+                                                                </select>
+                                                                <input
+                                                                    type="text"
+                                                                    name="kokurikuler[{{ $s->id }}][dimensi][{{ $di }}][subdimensi]"
+                                                                    value="{{ $dim['subdimensi'] ?? '' }}"
+                                                                    placeholder="Subdimensi yang dicapai"
+                                                                    class="sm:col-span-5 rounded-lg border border-gray-300 bg-white px-2 py-1 text-[11px] dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                                                                >
+                                                            </div>
+                                                        @endforeach
+                                                    </div>
+                                                </div>
+                                            </details>
+                                        </div>
                                     </div>
                                 </td>
                             </tr>
@@ -386,6 +501,17 @@
         setTimeout(() => {
             element.classList.remove('ring-2', 'ring-purple-400', 'bg-purple-50/30');
         }, 1200);
+    }
+
+    function applyKokurikulerTemplateAll() {
+        const defaultKegiatan = @json($defaultKokurikulerKegiatan ?? 'Festival Bahasa');
+        document.querySelectorAll('.kok-kegiatan').forEach(el => {
+            if (!el.value.trim()) {
+                el.value = defaultKegiatan;
+            }
+        });
+        document.querySelectorAll('details').forEach(d => d.open = true);
+        alert('Template dimensi Profil Lulusan & kegiatan Kokurikuler siap disimpan. Jangan lupa klik Simpan Semua Catatan.');
     }
 </script>
 @endsection

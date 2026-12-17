@@ -74,7 +74,7 @@
                 <select name="tahun_ajaran_id" class="w-full rounded-xl border border-gray-300 p-2.5 text-sm dark:bg-gray-800 dark:border-gray-700 dark:text-white">
                     @foreach($allYears as $y)
                         <option value="{{ $y->id }}" {{ $targetYear->id == $y->id ? 'selected' : '' }}>
-                            {{ $y->tahun }} {{ $y->is_aktif ? '(Aktif)' : '' }}
+                            {{ $y->nama }} {{ $y->is_aktif ? '(Aktif)' : '' }}
                         </option>
                     @endforeach
                 </select>
@@ -99,6 +99,114 @@
     </div>
 
     <!-- Quick Auto-Generate & Guideline Card -->
+    @if($targetMapel && $kelas && $targetYear)
+        @php
+            $initialMasterCps = ($masterCpTexts ?? []);
+            if (empty($initialMasterCps)) {
+                $initialMasterCps = [''];
+            }
+        @endphp
+        <!-- Master Tujuan Pembelajaran / Capaian Pembelajaran Card -->
+        <div
+            class="mb-6 overflow-hidden rounded-2xl border border-blue-200 bg-white shadow-sm dark:border-blue-900/50 dark:bg-white/[0.03]"
+            x-data="{
+                rows: @js($initialMasterCps),
+                addRow() { this.rows.push(''); },
+                removeRow(idx) {
+                    if (this.rows.length > 1) {
+                        this.rows.splice(idx, 1);
+                    } else {
+                        this.rows[0] = '';
+                    }
+                }
+            }"
+        >
+            <div class="bg-blue-700 px-6 py-3 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                    <span class="text-sm font-bold tracking-wide uppercase">Master Tujuan Pembelajaran (TP) — {{ $targetMapel->nama }}</span>
+                    <span class="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-semibold">
+                        Kelas {{ $kelas }} · T.A. {{ $targetYear->nama }} ({{ $semester }})
+                    </span>
+                </div>
+            </div>
+
+            <div class="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div class="lg:col-span-8">
+                    <form method="POST" action="{{ route('erapor.capaian.master-cp.save') }}">
+                        @csrf
+                        <input type="hidden" name="mata_pelajaran_id" value="{{ $targetMapel->id }}">
+                        <input type="hidden" name="kelas" value="{{ $kelas }}">
+                        <input type="hidden" name="tahun_ajaran_id" value="{{ $targetYear->id }}">
+                        <input type="hidden" name="semester" value="{{ $semester }}">
+
+                        <div class="overflow-hidden rounded-xl border border-gray-300 dark:border-gray-700">
+                            <table class="w-full border-collapse text-sm">
+                                <thead>
+                                    <tr class="bg-amber-300 text-gray-900 font-bold text-xs uppercase border-b border-gray-400">
+                                        <th class="w-20 border-r border-gray-400 px-3 py-2.5 text-center">No. TP</th>
+                                        <th class="border-r border-gray-400 px-4 py-2.5 text-center">Tujuan / Capaian Pembelajaran</th>
+                                        <th class="w-16 px-2 py-2.5 text-center">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
+                                    <template x-for="(cpText, idx) in rows" :key="idx">
+                                        <tr class="bg-white dark:bg-gray-900/40">
+                                            <td class="border-r border-gray-200 dark:border-gray-700 px-3 py-3 text-center font-bold text-gray-800 dark:text-gray-200 align-middle" x-text="idx + 1"></td>
+                                            <td class="border-r border-gray-200 dark:border-gray-700 p-2.5">
+                                                <textarea
+                                                    name="cp_items[]"
+                                                    x-model="rows[idx]"
+                                                    rows="2"
+                                                    placeholder="Contoh: murid mampu menerangkan pengertian serta menghitung gaya, usaha dan daya dalam konteks fisika"
+                                                    class="w-full rounded-lg border border-gray-300 p-2 text-xs text-gray-800 focus:border-blue-600 focus:ring-1 focus:ring-blue-600 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                                                ></textarea>
+                                            </td>
+                                            <td class="px-2 py-3 text-center align-middle">
+                                                <button
+                                                    type="button"
+                                                    @click="removeRow(idx)"
+                                                    title="Hapus baris TP"
+                                                    class="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100 dark:bg-rose-900/30 dark:text-rose-300 font-bold"
+                                                >
+                                                    &times;
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    </template>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+                            <div class="flex flex-wrap items-center gap-3">
+                                <button type="button" @click="addRow()" class="inline-flex items-center gap-1.5 rounded-xl border border-blue-300 bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300 transition">
+                                    + Tambah TP
+                                </button>
+                                <label class="inline-flex items-center gap-2 text-xs font-medium text-gray-700 dark:text-gray-300 cursor-pointer">
+                                    <input type="checkbox" name="apply_same_tingkat" value="1" class="h-4 w-4 rounded border-gray-300 text-blue-600">
+                                    <span>Terapkan ke seluruh kelas tingkat yang sama</span>
+                                </label>
+                            </div>
+                            <button type="submit" class="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-800 transition">
+                                Simpan Master TP &amp; Perbarui Narasi
+                            </button>
+                        </div>
+                    </form>
+                </div>
+                <div class="lg:col-span-4 rounded-xl border border-blue-100 bg-blue-50/50 p-4 text-xs text-blue-900 dark:border-blue-900/40 dark:bg-blue-950/20 dark:text-blue-200 space-y-2">
+                    <div class="font-bold text-sm">Format Otomatis Rapor Kurikulum Merdeka</div>
+                    <p class="leading-relaxed">
+                        Sistem otomatis merangkai deskripsi capaian kompetensi di rapor UAS berdasarkan daftar TP di samping dan nilai akhir siswa:
+                    </p>
+                    <ul class="list-disc pl-4 space-y-1 text-[11px]">
+                        <li><strong>Tuntas penuh:</strong> <em>"Mencapai Kompetensi dengan sangat baik dalam hal [TP 1, TP 2, ...]."</em></li>
+                        <li><strong>Perlu peningkatan:</strong> <em>"Mencapai Kompetensi dengan sangat baik dalam hal [TP awal]. Perlu peningkatan dalam hal [TP akhir]."</em></li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    @endif
+
     <div class="mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-emerald-900 dark:bg-emerald-950/20 dark:border-emerald-900/50 dark:text-emerald-300">
         <div class="flex items-start gap-3">
             <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white font-bold text-lg">✨</span>

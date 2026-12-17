@@ -923,16 +923,19 @@ class EraporFeatureTest extends TestCase
         $this->assertStringContainsString('2 Hari', $stsHtml); // 2 Hari Tanpa Keterangan (Alfa)
         $this->assertStringContainsString('Wali Murid', $stsHtml);
 
-        // STEP 7: Operator / Wali Kelas prints Opsi 2: Rapor UAS (Per Siswa)
+        // STEP 7: Operator / Wali Kelas prints Opsi 2: Rapor UAS (Per Siswa, 2 Halaman Kurikulum Merdeka)
         $uasPrintRes = $this->actingAs($operatorUser)
             ->get('/erapor/cetak-rapor/siswa/' . $this->siswa->id . '?jenis_rapor=uas&semester=Ganjil&tahun_ajaran_id=' . $this->tahun->id);
         $uasPrintRes->assertStatus(200);
         $uasHtml = $uasPrintRes->getContent();
 
-        $this->assertStringContainsString('LAPORAN CAPAIAN HASIL BELAJAR PESERTA DIDIK', $uasHtml);
+        $this->assertStringContainsString('Kokurikuler', $uasHtml);
+        $this->assertStringContainsString('Ekstrakurikuler', $uasHtml);
+        $this->assertStringContainsString('Tanggapan Orang Tua/Wali Murid', $uasHtml);
+        $this->assertStringContainsString('Halaman : 1', $uasHtml);
+        $this->assertStringContainsString('Halaman : 2', $uasHtml);
         $this->assertStringContainsString('Sangat mahir dalam operasi aljabar dan aritmatika sosial.', $uasHtml);
         $this->assertStringContainsString('Pertahankan prestasi dan teruslah menjadi teladan di kelas.', $uasHtml);
-        $this->assertStringContainsString('Peringkat ke-1', $uasHtml);
         $this->assertStringContainsString('Dr. H. Ahmad Dahlan, M.Pd.', $uasHtml);
 
         // STEP 8: Bulk Class Print for both STS and UAS
@@ -1242,13 +1245,16 @@ class EraporFeatureTest extends TestCase
             'uas_average_score' => 87.2,
         ]);
 
-        // 1. Cetak Rapor UAS for Budi must show Formatif 90.0, Sumatif (UAS) 60.0 (NOT STS 90), Nilai Akhir 78.0, and Rank 2
+        // 1. Cetak Rapor UAS (2 Halaman Kurikulum Merdeka) for Budi shows rounded Nilai Akhir 78
         $uasPrintBudi = $this->actingAs($this->teacherUser)
             ->get('/erapor/cetak-rapor/siswa/' . $this->siswa->id . '?jenis_rapor=uas&semester=Ganjil&tahun_ajaran_id=' . $this->tahun->id);
         $uasPrintBudi->assertStatus(200)
-            ->assertSee('60.0')
-            ->assertSee('78.0')
-            ->assertSee('Peringkat ke-2');
+            ->assertSee('78')
+            ->assertSee('Kokurikuler')
+            ->assertSee('Ekstrakurikuler')
+            ->assertSee('Tanggapan Orang Tua/Wali Murid')
+            ->assertSee('Halaman : 1')
+            ->assertSee('Halaman : 2');
 
         // 2. Cetak Rapor STS for Budi must STILL show STS Rank 1 and PTS 90
         $stsPrintBudi = $this->actingAs($this->teacherUser)
@@ -1256,13 +1262,14 @@ class EraporFeatureTest extends TestCase
         $stsPrintBudi->assertStatus(200)
             ->assertSee('Ke-1 / 2');
 
-        // 3. Bulk Print UAS uses UAS rank for each student
+        // 3. Bulk Print UAS renders 2-page Kurikulum Merdeka scores (78 & 87) for all students
         $bulkUas = $this->actingAs($this->teacherUser)
             ->get('/erapor/cetak-rapor/kelas/VII - Ibnu Taimiyah?jenis_rapor=uas&semester=Ganjil&tahun_ajaran_id=' . $this->tahun->id);
         $bulkUas->assertStatus(200)
-            ->assertSee('87.2')
-            ->assertSee('Peringkat ke-1')
-            ->assertSee('Peringkat ke-2');
+            ->assertSee('87')
+            ->assertSee('78')
+            ->assertSee('Halaman : 1')
+            ->assertSee('Halaman : 2');
 
         // 4. Overview pages automatically switch to UAS averages & ranks once UAS scores exist
         $this->actingAs($this->teacherUser)
@@ -1338,6 +1345,268 @@ class EraporFeatureTest extends TestCase
             'uas_score' => 85.0,
             'final_score' => 85.0,
         ]);
+    }
+
+    public function test_uas_rapor_prints_two_pages_with_tp_capaian_kokurikuler_and_ekstrakurikuler(): void
+    {
+        $this->siswa->update(['nis' => '2526.03.08.28']);
+
+        \App\Models\SubjectGradeSummary::create([
+            'siswa_id' => $this->siswa->id,
+            'mata_pelajaran_id' => $this->mapel->id,
+            'tahun_ajaran_id' => $this->tahun->id,
+            'semester' => 'Ganjil',
+            'kelas' => 'VII - Ibnu Taimiyah',
+            'uh_avg' => 75.0,
+            'sts_score' => 75.0,
+            'uas_score' => 75.0,
+            'final_score' => 75.0,
+        ]);
+
+        // Input Master TP
+        $this->actingAs($this->teacherUser)->post('/erapor/capaian-kompetensi/master-cp', [
+            'mata_pelajaran_id' => $this->mapel->id,
+            'kelas' => 'VII - Ibnu Taimiyah',
+            'tahun_ajaran_id' => $this->tahun->id,
+            'semester' => 'Ganjil',
+            'cp_items' => [
+                'murid mampu memahami konsep bilangan bulat',
+                'murid mampu menyelesaikan persamaan aljabar linear',
+            ],
+        ])->assertRedirect();
+
+        // Input Catatan, Ekskul, dan Kokurikuler
+        $this->actingAs($this->teacherUser)->post('/erapor/cetak-rapor/catatan-wali-kelas', [
+            'kelas' => 'VII - Ibnu Taimiyah',
+            'tahun_ajaran_id' => $this->tahun->id,
+            'semester' => 'Ganjil',
+            'catatan' => [
+                $this->siswa->id => 'Hasil lahir dari usaha yang terus dijaga.',
+            ],
+            'ekskul' => [
+                $this->siswa->id => [
+                    ['nama' => 'Pramuka', 'keterangan' => 'Siswa memiliki kepribadian baik dan keterampilan dasar Pramuka yang memadai'],
+                    ['nama' => 'Pencak Silat', 'keterangan' => 'Murid mampu melakukan gerak fundamental dengan baik'],
+                ],
+            ],
+            'kokurikuler' => [
+                $this->siswa->id => [
+                    'kegiatan' => 'Festival Bahasa',
+                    'dimensi' => [
+                        ['nama' => 'keimanan dan ketakwaan terhadap Tuhan Yang Maha Esa', 'predikat' => 'mahir', 'subdimensi' => 'hubungan dengan lingkungan alam'],
+                        ['nama' => 'penalaran kritis', 'predikat' => 'berkembang', 'subdimensi' => 'penyampaian argumentasi'],
+                    ],
+                ],
+            ],
+        ])->assertRedirect();
+
+        $res = $this->actingAs($this->teacherUser)
+            ->get('/erapor/cetak-rapor/siswa/' . $this->siswa->id . '?jenis_rapor=uas&semester=Ganjil&tahun_ajaran_id=' . $this->tahun->id);
+
+        $res->assertStatus(200)
+            ->assertSee('2526.03.08.28 / 0098765432')
+            ->assertSee('75')
+            ->assertSee('Mencapai Kompetensi dengan sangat baik dalam hal murid mampu memahami konsep bilangan bulat. Perlu peningkatan dalam hal murid mampu menyelesaikan persamaan aljabar linear.')
+            ->assertSee('Festival Bahasa')
+            ->assertSee('ananda mahir dalam subdimensi hubungan dengan lingkungan alam')
+            ->assertSee('Pramuka')
+            ->assertSee('Pencak Silat')
+            ->assertSee('Hasil lahir dari usaha yang terus dijaga.')
+            ->assertSee('Tanggapan Orang Tua/Wali Murid')
+            ->assertSee('Halaman : 1')
+            ->assertSee('Halaman : 2');
+    }
+
+    public function test_master_capaian_pembelajaran_generates_kurmer_descriptions(): void
+    {
+        $summaryHigh = \App\Models\SubjectGradeSummary::create([
+            'siswa_id' => $this->siswa->id,
+            'mata_pelajaran_id' => $this->mapel->id,
+            'tahun_ajaran_id' => $this->tahun->id,
+            'semester' => 'Ganjil',
+            'kelas' => 'VII - Ibnu Taimiyah',
+            'final_score' => 91.0,
+        ]);
+
+        $this->actingAs($this->teacherUser)->post('/erapor/capaian-kompetensi/master-cp', [
+            'mata_pelajaran_id' => $this->mapel->id,
+            'kelas' => 'VII - Ibnu Taimiyah',
+            'tahun_ajaran_id' => $this->tahun->id,
+            'semester' => 'Ganjil',
+            'cp_items' => [
+                'menerangkan gaya dan usaha',
+                'menghitung energi dan pesawat sederhana',
+            ],
+        ])->assertRedirect();
+
+        $summaryHigh->refresh();
+        $this->assertSame(
+            'Mencapai Kompetensi dengan sangat baik dalam hal menerangkan gaya dan usaha, menghitung energi dan pesawat sederhana.',
+            $summaryHigh->capaian_kompetensi
+        );
+
+        $this->assertDatabaseHas('capaian_pembelajaran', [
+            'mata_pelajaran_id' => $this->mapel->id,
+            'kelas' => 'VII - Ibnu Taimiyah',
+            'no_cp' => 1,
+            'deskripsi' => 'menerangkan gaya dan usaha',
+        ]);
+    }
+
+    public function test_rapor_archive_freeze_qr_verification_and_unfinalize_flow(): void
+    {
+        \App\Models\SubjectGradeSummary::create([
+            'siswa_id' => $this->siswa->id,
+            'mata_pelajaran_id' => $this->mapel->id,
+            'tahun_ajaran_id' => $this->tahun->id,
+            'semester' => 'Ganjil',
+            'kelas' => 'VII - Ibnu Taimiyah',
+            'sts_score' => 88.0,
+            'uas_score' => 90.0,
+            'final_score' => 89.2,
+        ]);
+
+        // 1. Archive class via controller
+        $archiveRes = $this->actingAs($this->adminUser)->post('/erapor/cetak-rapor/arsipkan-kelas', [
+            'kelas' => 'VII - Ibnu Taimiyah',
+            'tahun_ajaran_id' => $this->tahun->id,
+            'semester' => 'Ganjil',
+            'jenis_rapor' => 'uas',
+        ]);
+        $archiveRes->assertRedirect();
+
+        $this->assertDatabaseHas('report_finalizations', [
+            'kelas' => 'VII - Ibnu Taimiyah',
+            'tahun_ajaran_id' => $this->tahun->id,
+            'semester' => 'Ganjil',
+            'status' => 'final',
+        ]);
+
+        $archive = \App\Models\RaporArchive::where('siswa_id', $this->siswa->id)
+            ->where('jenis_rapor', 'uas')
+            ->first();
+        $this->assertNotNull($archive);
+        $this->assertTrue($archive->verifyIntegrity());
+        $this->assertSame(1, $archive->version);
+
+        // 2. Printed rapor shows QR SVG and increments reprint_count
+        $printRes = $this->actingAs($this->adminUser)
+            ->get('/erapor/cetak-rapor/siswa/' . $this->siswa->id . '?jenis_rapor=uas&semester=Ganjil&tahun_ajaran_id=' . $this->tahun->id);
+        $printRes->assertStatus(200)
+            ->assertSee('ARSIP RAPOR DIGITAL RESMI')
+            ->assertSee($archive->archive_number)
+            ->assertSee('<svg', false);
+
+        $archive->refresh();
+        $this->assertSame(1, $archive->reprint_count);
+
+        // 3. Public QR verification endpoint works without auth
+        auth()->logout();
+        $verifyRes = $this->get('/verifikasi-rapor/' . $archive->verification_token);
+        $verifyRes->assertStatus(200)
+            ->assertSee('Dokumen Rapor Digital Terverifikasi Asli')
+            ->assertSee($archive->archive_number)
+            ->assertSee('Budi Santoso');
+
+        // 4. Invalid token returns 404
+        $this->get('/verifikasi-rapor/00000000-0000-0000-0000-000000000000')
+            ->assertStatus(404)
+            ->assertSee('Arsip Rapor Tidak Ditemukan');
+
+        // 5. Tampered payload triggers integrity mismatch warning
+        $tamperedPayload = $archive->payload;
+        $tamperedPayload['summary']['rata_rata'] = 99.9;
+        $archive->payload = $tamperedPayload;
+        $archive->save();
+
+        $this->assertFalse($archive->fresh()->verifyIntegrity());
+        $this->get('/verifikasi-rapor/' . $archive->verification_token)
+            ->assertStatus(200)
+            ->assertSee('INTEGRITY MISMATCH');
+
+        // 6. Unfinalize deletes archives and resets finalization
+        $unfinalizeRes = $this->actingAs($this->adminUser)->post('/erapor/cetak-rapor/batalkan-finalisasi', [
+            'kelas' => 'VII - Ibnu Taimiyah',
+            'tahun_ajaran_id' => $this->tahun->id,
+            'semester' => 'Ganjil',
+        ]);
+        $unfinalizeRes->assertRedirect();
+
+        $this->assertDatabaseMissing('rapor_archives', ['id' => $archive->id]);
+        $this->assertDatabaseMissing('report_finalizations', [
+            'kelas' => 'VII - Ibnu Taimiyah',
+            'tahun_ajaran_id' => $this->tahun->id,
+            'semester' => 'Ganjil',
+        ]);
+    }
+
+    public function test_pengaturan_photo_upload_and_removal_handles_special_class_names(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+
+        $pngBytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
+        $ttdKepsek = \Illuminate\Http\UploadedFile::fake()->createWithContent('ttd_kepsek.png', $pngBytes);
+        $stempel = \Illuminate\Http\UploadedFile::fake()->createWithContent('stempel.png', $pngBytes);
+        $ttdWali = \Illuminate\Http\UploadedFile::fake()->createWithContent('ttd_wali.png', $pngBytes);
+
+        // 1. Upload TTD Kepsek & Stempel
+        $this->actingAs($this->adminUser)->post('/erapor/cetak-rapor/pengaturan', [
+            'kota_pembagian' => 'Tangerang Selatan',
+            'ttd_kepala_sekolah' => $ttdKepsek,
+            'stempel_sekolah' => $stempel,
+            'show_qr_code' => '1',
+        ])->assertRedirect('/erapor/cetak-rapor/pengaturan');
+
+        $settings = RaporSetting::instance()->fresh();
+        $this->assertNotNull($settings->ttd_kepala_sekolah);
+        $this->assertNotNull($settings->stempel_sekolah);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists($settings->ttd_kepala_sekolah);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists($settings->stempel_sekolah);
+        $this->assertNotNull(RaporSetting::resolveImageDataUri($settings->ttd_kepala_sekolah));
+
+        // 2. Upload Homeroom TTD for class containing a dot ('7.A')
+        $this->actingAs($this->adminUser)->post('/erapor/cetak-rapor/pengaturan/homerooms', [
+            'tahun_ajaran_id' => $this->tahun->id,
+            'homerooms' => [
+                '7.A' => [
+                    'guru_id' => $this->guru->id,
+                    'nama_wali_kelas' => 'Wali Kelas 7.A',
+                    'nip_wali_kelas' => '-',
+                    'ttd_file' => $ttdWali,
+                ],
+            ],
+        ])->assertRedirect();
+
+        $homeroom = ClassHomeroom::where('kelas', '7.A')->where('tahun_ajaran_id', $this->tahun->id)->first();
+        $this->assertNotNull($homeroom);
+        $this->assertNotNull($homeroom->ttd_wali_kelas);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists($homeroom->ttd_wali_kelas);
+
+        // 3. Remove saved images via checkboxes
+        $oldTtdKepsek = $settings->ttd_kepala_sekolah;
+        $oldTtdWali = $homeroom->ttd_wali_kelas;
+
+        $this->actingAs($this->adminUser)->post('/erapor/cetak-rapor/pengaturan', [
+            'kota_pembagian' => 'Tangerang Selatan',
+            'remove_ttd_kepala_sekolah' => '1',
+        ])->assertRedirect('/erapor/cetak-rapor/pengaturan');
+
+        $this->actingAs($this->adminUser)->post('/erapor/cetak-rapor/pengaturan/homerooms', [
+            'tahun_ajaran_id' => $this->tahun->id,
+            'homerooms' => [
+                '7.A' => [
+                    'guru_id' => $this->guru->id,
+                    'nama_wali_kelas' => 'Wali Kelas 7.A',
+                    'nip_wali_kelas' => '-',
+                    'remove_ttd' => '1',
+                ],
+            ],
+        ])->assertRedirect();
+
+        $this->assertNull($settings->fresh()->ttd_kepala_sekolah);
+        $this->assertNull($homeroom->fresh()->ttd_wali_kelas);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertMissing($oldTtdKepsek);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertMissing($oldTtdWali);
     }
 }
 

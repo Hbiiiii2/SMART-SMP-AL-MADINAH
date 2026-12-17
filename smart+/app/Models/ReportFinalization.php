@@ -40,4 +40,9 @@ class ReportFinalization extends Model
     {
         return $this->belongsTo(User::class, 'approved_by');
     }
+
+    public function finalizedBy()
+    {
+        return $this->belongsTo(User::class, 'approved_by');
+    }
 }

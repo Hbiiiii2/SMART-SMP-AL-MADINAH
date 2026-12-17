@@ -14,6 +14,7 @@ class Siswa extends Model
     protected $fillable = [
         'user_id',
         'nisn',
+        'nis',
         'nama_lengkap',
         'jenis_kelamin',
         'kelas',
@@ -71,6 +72,11 @@ class Siswa extends Model
     public function assessmentScores()
     {
         return $this->hasMany(StudentAssessmentScore::class, 'siswa_id');
+    }
+
+    public function raporArchives()
+    {
+        return $this->hasMany(RaporArchive::class, 'siswa_id');
     }
 
     public function getIsAlumniAttribute(): bool

@@ -251,7 +251,29 @@
                                         Tampilkan Peringkat Siswa pada Hasil Cetak Rapor
                                     </label>
                                     <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
-                                        Jika dicentang, baris rata-rata nilai akan menampilkan keterangan <strong>"Peringkat ke-X dari Y siswa"</strong>. Jika tidak dicentang, keterangan peringkat disembunyikan pada lembar rapor.
+                                        Jika dicentang, baris rata-rata nilai pada rapor STS akan menampilkan keterangan <strong>"Peringkat ke-X dari Y siswa"</strong>.
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Opsi Tampilkan QR Code Verifikasi Arsip -->
+                        <div class="p-3.5 rounded-xl border border-sky-200 bg-sky-50/50 dark:border-sky-900/40 dark:bg-sky-950/20">
+                            <div class="flex items-start gap-2.5">
+                                <input
+                                    type="checkbox"
+                                    name="show_qr_code"
+                                    id="show_qr_code"
+                                    value="1"
+                                    {{ old('show_qr_code', $raporSettings->show_qr_code ?? true) ? 'checked' : '' }}
+                                    class="mt-0.5 h-4 w-4 rounded border-sky-300 text-brand-600 focus:ring-brand-500 dark:border-sky-700 dark:bg-gray-800"
+                                >
+                                <div>
+                                    <label for="show_qr_code" class="text-xs font-bold text-gray-800 dark:text-white cursor-pointer">
+                                        Tampilkan QR Code Verifikasi Arsip pada Rapor
+                                    </label>
+                                    <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
+                                        Menampilkan QR Validator SHA-256 di bagian bawah lembar rapor ketika rapor kelas sudah diarsipkan.
                                     </p>
                                 </div>
                             </div>
@@ -306,7 +328,7 @@
                                             <span class="text-xs font-bold text-gray-700 dark:text-gray-300">
                                                 Quick Edit: KKM Standar Per Kelas
                                             </span>
-                                            <span class="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">T.A. {{ $targetYear->tahun }}</span>
+                                            <span class="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold">T.A. {{ $targetYear->nama }}</span>
                                         </div>
                                         <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
                                             @foreach($classes as $c)
@@ -394,36 +416,108 @@
                         </div>
 
                         <!-- Upload TTD & Stempel -->
+                        @php
+                            $ttdKepsekDataUri = \App\Models\RaporSetting::resolveImageDataUri($raporSettings->ttd_kepala_sekolah);
+                            $stempelDataUri = \App\Models\RaporSetting::resolveImageDataUri($raporSettings->stempel_sekolah);
+                        @endphp
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div>
-                                <label class="block text-xs text-gray-500 dark:text-gray-400 mb-1">TTD Digital Kepala Sekolah</label>
+                            <div class="min-w-0 rounded-xl border border-gray-200 bg-gray-50/50 p-3 dark:border-gray-800 dark:bg-gray-900/40">
+                                <label class="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">TTD Digital Kepala Sekolah</label>
                                 <input
                                     type="file"
+                                    id="file_ttd_kepsek"
                                     name="ttd_kepala_sekolah"
-                                    accept="image/*"
-                                    class="w-full text-xs text-gray-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100 dark:file:bg-gray-800 dark:file:text-brand-300"
+                                    accept="image/png,image/jpeg,image/webp"
+                                    onchange="handleImagePreview(this, 'ttd_kepsek')"
+                                    class="block w-full min-w-0 overflow-hidden text-xs text-gray-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100 dark:file:bg-gray-800 dark:file:text-brand-300"
                                 >
-                                @if(!empty($raporSettings->ttd_kepala_sekolah))
-                                    <div class="mt-2 p-1.5 border border-dashed rounded-lg inline-block bg-gray-50 dark:bg-gray-800">
-                                        <img src="{{ asset('storage/' . $raporSettings->ttd_kepala_sekolah) }}" alt="TTD Kepsek" class="h-9 max-w-[100px] object-contain">
+                                <div id="preview_wrap_ttd_kepsek" class="mt-2.5 flex items-center gap-2 {{ $ttdKepsekDataUri ? '' : 'hidden' }}">
+                                    <div class="p-1.5 border border-dashed border-gray-300 rounded-lg bg-white dark:bg-gray-800 dark:border-gray-700 shrink-0">
+                                        <img
+                                            id="preview_img_ttd_kepsek"
+                                            src="{{ $ttdKepsekDataUri ?? '' }}"
+                                            data-original-src="{{ $ttdKepsekDataUri ?? '' }}"
+                                            alt="TTD Kepsek"
+                                            class="h-11 max-w-[110px] object-contain"
+                                        >
                                     </div>
-                                @endif
+                                    <div class="min-w-0 flex flex-col gap-1">
+                                        <span id="filename_ttd_kepsek" class="text-[11px] text-gray-500 dark:text-gray-400 truncate">
+                                            {{ $ttdKepsekDataUri ? 'Gambar tersimpan' : '' }}
+                                        </span>
+                                        <button type="button" id="clear_btn_ttd_kepsek" onclick="clearPendingImage('file_ttd_kepsek', 'ttd_kepsek')" class="hidden text-left text-[11px] font-semibold text-amber-600 hover:underline">
+                                            Batal pilih file baru
+                                        </button>
+                                        @if($ttdKepsekDataUri)
+                                            <label class="inline-flex items-center gap-1.5 text-[11px] font-medium text-rose-600 cursor-pointer">
+                                                <input type="checkbox" name="remove_ttd_kepala_sekolah" value="1" class="h-3.5 w-3.5 rounded border-gray-300 text-rose-600">
+                                                <span>Hapus gambar tersimpan</span>
+                                            </label>
+                                        @endif
+                                    </div>
+                                </div>
                             </div>
 
-                            <div>
-                                <label class="block text-xs text-gray-500 dark:text-gray-400 mb-1">Stempel Sekolah (PNG Transparan)</label>
+                            <div class="min-w-0 rounded-xl border border-gray-200 bg-gray-50/50 p-3 dark:border-gray-800 dark:bg-gray-900/40">
+                                <label class="block text-xs font-semibold text-gray-600 dark:text-gray-300 mb-1.5">Stempel Sekolah (PNG Transparan)</label>
                                 <input
                                     type="file"
+                                    id="file_stempel_sekolah"
                                     name="stempel_sekolah"
-                                    accept="image/*"
-                                    class="w-full text-xs text-gray-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100 dark:file:bg-gray-800 dark:file:text-brand-300"
+                                    accept="image/png,image/jpeg,image/webp"
+                                    onchange="handleImagePreview(this, 'stempel_sekolah')"
+                                    class="block w-full min-w-0 overflow-hidden text-xs text-gray-500 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100 dark:file:bg-gray-800 dark:file:text-brand-300"
                                 >
-                                @if(!empty($raporSettings->stempel_sekolah))
-                                    <div class="mt-2 p-1.5 border border-dashed rounded-lg inline-block bg-gray-50 dark:bg-gray-800">
-                                        <img src="{{ asset('storage/' . $raporSettings->stempel_sekolah) }}" alt="Stempel" class="h-9 max-w-[100px] object-contain">
+                                <div id="preview_wrap_stempel_sekolah" class="mt-2.5 flex items-center gap-2 {{ $stempelDataUri ? '' : 'hidden' }}">
+                                    <div class="p-1.5 border border-dashed border-gray-300 rounded-lg bg-white dark:bg-gray-800 dark:border-gray-700 shrink-0">
+                                        <img
+                                            id="preview_img_stempel_sekolah"
+                                            src="{{ $stempelDataUri ?? '' }}"
+                                            data-original-src="{{ $stempelDataUri ?? '' }}"
+                                            alt="Stempel Sekolah"
+                                            class="h-11 max-w-[110px] object-contain"
+                                        >
                                     </div>
-                                @endif
+                                    <div class="min-w-0 flex flex-col gap-1">
+                                        <span id="filename_stempel_sekolah" class="text-[11px] text-gray-500 dark:text-gray-400 truncate">
+                                            {{ $stempelDataUri ? 'Gambar tersimpan' : '' }}
+                                        </span>
+                                        <button type="button" id="clear_btn_stempel_sekolah" onclick="clearPendingImage('file_stempel_sekolah', 'stempel_sekolah')" class="hidden text-left text-[11px] font-semibold text-amber-600 hover:underline">
+                                            Batal pilih file baru
+                                        </button>
+                                        @if($stempelDataUri)
+                                            <label class="inline-flex items-center gap-1.5 text-[11px] font-medium text-rose-600 cursor-pointer">
+                                                <input type="checkbox" name="remove_stempel_sekolah" value="1" class="h-3.5 w-3.5 rounded border-gray-300 text-rose-600">
+                                                <span>Hapus gambar tersimpan</span>
+                                            </label>
+                                        @endif
+                                    </div>
+                                </div>
                             </div>
+                        </div>
+                    </div>
+
+                    <!-- Kokurikuler & Ekstrakurikuler Defaults -->
+                    <div class="border-t border-gray-100 pt-4 dark:border-gray-800 space-y-3">
+                        <h4 class="text-xs font-bold uppercase text-gray-600 dark:text-gray-300">Default Kokurikuler &amp; Ekstrakurikuler (UAS)</h4>
+                        <div>
+                            <label class="block text-xs text-gray-500 dark:text-gray-400 mb-1">Nama Kegiatan Kokurikuler Default</label>
+                            <input
+                                type="text"
+                                name="kokurikuler_kegiatan"
+                                value="{{ old('kokurikuler_kegiatan', $raporSettings->kokurikuler_kegiatan ?? 'Festival Bahasa') }}"
+                                class="w-full rounded-xl border border-gray-300 p-2 text-xs dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                                placeholder="Contoh: Festival Bahasa"
+                            >
+                        </div>
+                        <div>
+                            <label class="block text-xs text-gray-500 dark:text-gray-400 mb-1">Daftar Pilihan Ekstrakurikuler (1 per baris)</label>
+                            <textarea
+                                name="daftar_ekstrakurikuler_text"
+                                rows="3"
+                                class="w-full rounded-xl border border-gray-300 p-2 text-xs dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                                placeholder="Pramuka&#10;Pencak Silat&#10;Futsal"
+                            >{{ old('daftar_ekstrakurikuler_text', implode("\n", $raporSettings->getEkstrakurikulerOptions())) }}</textarea>
                         </div>
                     </div>
 
@@ -469,7 +563,7 @@
                             Daftar Wali Kelas, KKM & TTD per Rombel
                         </h3>
                         <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                            Atur wali kelas, nilai KKM khusus per kelas / mapel, serta tanda tangan digital per rombel untuk T.A. <strong>{{ $targetYear->tahun }}</strong>.
+                            Atur wali kelas, nilai KKM khusus per kelas / mapel, serta tanda tangan digital per rombel untuk T.A. <strong>{{ $targetYear->nama }}</strong>.
                         </p>
                     </div>
 
@@ -478,7 +572,7 @@
                         <select name="tahun_ajaran_id" onchange="this.form.submit()" class="rounded-xl border border-gray-300 p-2 text-xs dark:bg-gray-800 dark:border-gray-700 dark:text-white font-semibold">
                             @foreach($allYears as $y)
                                 <option value="{{ $y->id }}" {{ $targetYear->id == $y->id ? 'selected' : '' }}>
-                                    T.A. {{ $y->tahun }} {{ $y->is_aktif ? '(Aktif)' : '' }}
+                                    T.A. {{ $y->nama }} {{ $y->is_aktif ? '(Aktif)' : '' }}
                                 </option>
                             @endforeach
                         </select>
@@ -691,23 +785,45 @@
                                 @endif
 
                                 <!-- Upload TTD File -->
+                                @php
+                                    $waliTtdDataUri = \App\Models\RaporSetting::resolveImageDataUri($homeroom?->ttd_wali_kelas);
+                                    $waliDomKey = 'wali_' . $loop->index;
+                                @endphp
                                 <div class="mt-3 pt-3 border-t border-gray-200/50 dark:border-gray-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                                    <div class="flex items-center gap-3">
-                                        @if(!empty($homeroom?->ttd_wali_kelas))
-                                            <div class="p-1 border border-dashed rounded-lg bg-white dark:bg-gray-800 shrink-0">
-                                                <img src="{{ asset('storage/' . $homeroom->ttd_wali_kelas) }}" alt="TTD {{ $c }}" class="h-8 max-w-[110px] object-contain">
-                                            </div>
-                                        @endif
-                                        <div>
+                                    <div class="flex items-start gap-3 min-w-0 w-full">
+                                        <div id="preview_wrap_{{ $waliDomKey }}" class="p-1.5 border border-dashed border-gray-300 rounded-lg bg-white dark:bg-gray-800 dark:border-gray-700 shrink-0 {{ $waliTtdDataUri ? '' : 'hidden' }}">
+                                            <img
+                                                id="preview_img_{{ $waliDomKey }}"
+                                                src="{{ $waliTtdDataUri ?? '' }}"
+                                                data-original-src="{{ $waliTtdDataUri ?? '' }}"
+                                                alt="TTD {{ $c }}"
+                                                class="h-10 max-w-[110px] object-contain"
+                                            >
+                                        </div>
+                                        <div class="min-w-0 flex-1">
                                             <label class="block text-[11px] text-gray-500 dark:text-gray-400">
                                                 Upload Gambar Tanda Tangan (PNG Transparan direkomendasikan)
                                             </label>
                                             <input
                                                 type="file"
+                                                id="file_{{ $waliDomKey }}"
                                                 name="homerooms[{{ $c }}][ttd_file]"
-                                                accept="image/*"
-                                                class="mt-1 text-xs text-gray-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100 dark:file:bg-gray-800 dark:file:text-brand-300"
+                                                accept="image/png,image/jpeg,image/webp"
+                                                onchange="handleImagePreview(this, '{{ $waliDomKey }}')"
+                                                class="mt-1 block w-full min-w-0 overflow-hidden text-xs text-gray-500 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-[11px] file:font-semibold file:bg-brand-50 file:text-brand-700 hover:file:bg-brand-100 dark:file:bg-gray-800 dark:file:text-brand-300"
                                             >
+                                            <div class="mt-1 flex flex-wrap items-center gap-3">
+                                                <span id="filename_{{ $waliDomKey }}" class="text-[11px] text-gray-500 dark:text-gray-400 truncate"></span>
+                                                <button type="button" id="clear_btn_{{ $waliDomKey }}" onclick="clearPendingImage('file_{{ $waliDomKey }}', '{{ $waliDomKey }}')" class="hidden text-[11px] font-semibold text-amber-600 hover:underline">
+                                                    Batal pilih file baru
+                                                </button>
+                                                @if($waliTtdDataUri)
+                                                    <label class="inline-flex items-center gap-1.5 text-[11px] font-medium text-rose-600 cursor-pointer">
+                                                        <input type="checkbox" name="homerooms[{{ $c }}][remove_ttd]" value="1" class="h-3.5 w-3.5 rounded border-gray-300 text-rose-600">
+                                                        <span>Hapus TTD tersimpan</span>
+                                                    </label>
+                                                @endif
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
@@ -820,6 +936,51 @@
             if (labelCustom) {
                 labelCustom.className = 'flex items-center gap-2 p-2 rounded-xl border cursor-pointer transition text-xs font-semibold border-gray-200 bg-white text-gray-700 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-300';
             }
+        }
+    }
+
+    function handleImagePreview(inputEl, key) {
+        const wrap = document.getElementById('preview_wrap_' + key);
+        const img = document.getElementById('preview_img_' + key);
+        const filenameEl = document.getElementById('filename_' + key);
+        const clearBtn = document.getElementById('clear_btn_' + key);
+
+        if (!inputEl.files || !inputEl.files[0]) {
+            clearPendingImage(inputEl.id, key);
+            return;
+        }
+
+        const file = inputEl.files[0];
+        const reader = new FileReader();
+        reader.onload = function (e) {
+            if (img) img.src = e.target.result;
+            if (wrap) wrap.classList.remove('hidden');
+        };
+        reader.readAsDataURL(file);
+
+        if (filenameEl) filenameEl.textContent = 'File baru: ' + file.name;
+        if (clearBtn) clearBtn.classList.remove('hidden');
+    }
+
+    function clearPendingImage(inputId, key) {
+        const inputEl = document.getElementById(inputId);
+        const wrap = document.getElementById('preview_wrap_' + key);
+        const img = document.getElementById('preview_img_' + key);
+        const filenameEl = document.getElementById('filename_' + key);
+        const clearBtn = document.getElementById('clear_btn_' + key);
+
+        if (inputEl) inputEl.value = '';
+        if (clearBtn) clearBtn.classList.add('hidden');
+
+        const originalSrc = img ? img.getAttribute('data-original-src') : '';
+        if (originalSrc) {
+            img.src = originalSrc;
+            if (wrap) wrap.classList.remove('hidden');
+            if (filenameEl) filenameEl.textContent = 'Gambar tersimpan';
+        } else {
+            if (img) img.src = '';
+            if (wrap) wrap.classList.add('hidden');
+            if (filenameEl) filenameEl.textContent = '';
         }
     }
 </script>

@@ -6,10 +6,24 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 
 class RaporSetting extends Model
 {
     use HasFactory;
+
+    public const DEFAULT_EKSTRAKURIKULER = [
+        'Pramuka',
+        'Pencak Silat',
+        'Futsal',
+        'Paskibra',
+        'Rohis',
+        'Tahfidz',
+        'PMR',
+        'Basket',
+        'Seni Tari',
+        'Hadroh',
+    ];
 
     protected $table = 'rapor_settings';
 
@@ -23,6 +37,7 @@ class RaporSetting extends Model
         'fase_text',
         'ukuran_kertas',
         'show_ranking',
+        'show_qr_code',
         'show_kkm',
         'default_kkm',
         'kota_pembagian',
@@ -33,15 +48,19 @@ class RaporSetting extends Model
         'stempel_sekolah',
         'header_yayasan',
         'header_sekolah',
+        'daftar_ekstrakurikuler',
+        'kokurikuler_kegiatan',
     ];
 
     protected $casts = [
         'show_kurikulum' => 'boolean',
         'show_fase' => 'boolean',
         'show_ranking' => 'boolean',
+        'show_qr_code' => 'boolean',
         'show_kkm' => 'boolean',
         'default_kkm' => 'float',
         'tanggal_rapor' => 'date',
+        'daftar_ekstrakurikuler' => 'array',
     ];
 
     /**
@@ -53,19 +72,25 @@ class RaporSetting extends Model
             if (Schema::hasTable('rapor_settings')) {
                 $missingPaper = !Schema::hasColumn('rapor_settings', 'ukuran_kertas');
                 $missingRanking = !Schema::hasColumn('rapor_settings', 'show_ranking');
+                $missingShowQr = !Schema::hasColumn('rapor_settings', 'show_qr_code');
                 $missingShowKkm = !Schema::hasColumn('rapor_settings', 'show_kkm');
                 $missingDefaultKkm = !Schema::hasColumn('rapor_settings', 'default_kkm');
                 $missingTipeJudul = !Schema::hasColumn('rapor_settings', 'tipe_judul_rapor');
                 $missingJudulSts = !Schema::hasColumn('rapor_settings', 'judul_rapor_sts');
                 $missingJudulAkhir = !Schema::hasColumn('rapor_settings', 'judul_rapor_akhir');
+                $missingEkskulList = !Schema::hasColumn('rapor_settings', 'daftar_ekstrakurikuler');
+                $missingKokurikuler = !Schema::hasColumn('rapor_settings', 'kokurikuler_kegiatan');
 
-                if ($missingPaper || $missingRanking || $missingShowKkm || $missingDefaultKkm || $missingTipeJudul || $missingJudulSts || $missingJudulAkhir) {
-                    Schema::table('rapor_settings', function (Blueprint $table) use ($missingPaper, $missingRanking, $missingShowKkm, $missingDefaultKkm, $missingTipeJudul, $missingJudulSts, $missingJudulAkhir) {
+                if ($missingPaper || $missingRanking || $missingShowQr || $missingShowKkm || $missingDefaultKkm || $missingTipeJudul || $missingJudulSts || $missingJudulAkhir || $missingEkskulList || $missingKokurikuler) {
+                    Schema::table('rapor_settings', function (Blueprint $table) use ($missingPaper, $missingRanking, $missingShowQr, $missingShowKkm, $missingDefaultKkm, $missingTipeJudul, $missingJudulSts, $missingJudulAkhir, $missingEkskulList, $missingKokurikuler) {
                         if ($missingPaper) {
                             $table->string('ukuran_kertas', 20)->default('A4')->after('show_fase');
                         }
                         if ($missingRanking) {
                             $table->boolean('show_ranking')->default(true);
+                        }
+                        if ($missingShowQr) {
+                            $table->boolean('show_qr_code')->default(true);
                         }
                         if ($missingShowKkm) {
                             $table->boolean('show_kkm')->default(false);
@@ -81,6 +106,27 @@ class RaporSetting extends Model
                         }
                         if ($missingJudulAkhir) {
                             $table->string('judul_rapor_akhir', 191)->nullable()->after('judul_rapor_sts');
+                        }
+                        if ($missingEkskulList) {
+                            $table->json('daftar_ekstrakurikuler')->nullable();
+                        }
+                        if ($missingKokurikuler) {
+                            $table->string('kokurikuler_kegiatan', 150)->nullable();
+                        }
+                    });
+                }
+            }
+
+            if (Schema::hasTable('student_sts_summaries')) {
+                $missingKokurikulerSum = !Schema::hasColumn('student_sts_summaries', 'kokurikuler');
+                $missingEkskulSum = !Schema::hasColumn('student_sts_summaries', 'ekstrakurikuler');
+                if ($missingKokurikulerSum || $missingEkskulSum) {
+                    Schema::table('student_sts_summaries', function (Blueprint $table) use ($missingKokurikulerSum, $missingEkskulSum) {
+                        if ($missingKokurikulerSum) {
+                            $table->json('kokurikuler')->nullable();
+                        }
+                        if ($missingEkskulSum) {
+                            $table->json('ekstrakurikuler')->nullable();
                         }
                     });
                 }
@@ -155,5 +201,87 @@ class RaporSetting extends Model
         return ($jenisRapor === 'sts')
             ? 'LAPORAN PENILAIAN SUMATIF TENGAH SEMESTER (STS)'
             : 'LAPORAN CAPAIAN HASIL BELAJAR PESERTA DIDIK';
+    }
+
+    /**
+     * Get configured extracurricular name options (with defaults).
+     */
+    public function getEkstrakurikulerOptions(): array
+    {
+        $custom = is_array($this->daftar_ekstrakurikuler) ? $this->daftar_ekstrakurikuler : [];
+        $cleaned = [];
+        foreach ($custom as $item) {
+            $name = trim((string) $item);
+            if ($name !== '' && !in_array($name, $cleaned, true)) {
+                $cleaned[] = $name;
+            }
+        }
+
+        return !empty($cleaned) ? $cleaned : self::DEFAULT_EKSTRAKURIKULER;
+    }
+
+    /**
+     * Resolve a stored image path into a base64 data URI, returning null if missing.
+     */
+    public static function resolveImageDataUri(?string $storagePath): ?string
+    {
+        if (empty($storagePath)) {
+            return null;
+        }
+
+        $raw = ltrim(str_replace('\\', '/', trim($storagePath)), '/');
+        if ($raw === '') {
+            return null;
+        }
+
+        if (str_starts_with($raw, 'storage/')) {
+            $raw = substr($raw, 8);
+        }
+
+        try {
+            $disk = Storage::disk('public');
+            if ($disk->exists($raw)) {
+                $bytes = $disk->get($raw);
+                if ($bytes !== null && $bytes !== '') {
+                    $ext = strtolower(pathinfo($raw, PATHINFO_EXTENSION));
+                    $mime = match ($ext) {
+                        'jpg', 'jpeg' => 'image/jpeg',
+                        'gif' => 'image/gif',
+                        'webp' => 'image/webp',
+                        'svg' => 'image/svg+xml',
+                        default => 'image/png',
+                    };
+                    if (class_exists(\finfo::class)) {
+                        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+                        $detected = $finfo->buffer($bytes);
+                        if (is_string($detected) && str_starts_with($detected, 'image/')) {
+                            $mime = $detected;
+                        }
+                    }
+
+                    return 'data:' . $mime . ';base64,' . base64_encode($bytes);
+                }
+            }
+        } catch (\Throwable) {
+            // Fall back to direct filesystem checks
+        }
+
+        $candidates = [
+            storage_path('app/public/' . $raw),
+            public_path('storage/' . $raw),
+            public_path($raw),
+        ];
+
+        foreach ($candidates as $candidate) {
+            if (is_file($candidate)) {
+                $mime = @mime_content_type($candidate) ?: 'image/png';
+                $contents = @file_get_contents($candidate);
+                if ($contents !== false) {
+                    return 'data:' . $mime . ';base64,' . base64_encode($contents);
+                }
+            }
+        }
+
+        return null;
     }
 }
