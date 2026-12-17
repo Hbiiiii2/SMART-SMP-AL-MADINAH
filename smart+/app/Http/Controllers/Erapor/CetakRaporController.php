@@ -133,6 +133,11 @@ class CetakRaporController extends Controller
 
         $totalSubjectsCount = MataPelajaran::count();
 
+        $activeAttendanceSource = $stsSummaries
+            ->pluck('absensi_sumber')
+            ->first(fn ($v) => in_array($v, ['manual', 'smart'], true))
+            ?? (($raporSettings->sumber_absensi === 'manual') ? 'manual' : 'smart');
+
         return view('pages.erapor.cetak-rapor', compact(
             'classes',
             'kelas',
@@ -148,7 +153,8 @@ class CetakRaporController extends Controller
             'finalization',
             'archivedMap',
             'showQr',
-            'totalSubjectsCount'
+            'totalSubjectsCount',
+            'activeAttendanceSource'
         ));
     }
 
@@ -253,22 +259,40 @@ class CetakRaporController extends Controller
             ->get()
             ->keyBy('siswa_id');
 
-        $attQuery = AbsensiSiswa::whereIn('siswa_id', $students->pluck('id'));
-        $dateRange = $archiveService->resolveSemesterDateRange($targetYear, $semester);
-        if ($dateRange !== null) {
-            $attQuery->whereBetween('tanggal', $dateRange);
-        }
-        $attendances = $attQuery->selectRaw("
-                siswa_id,
-                COUNT(DISTINCT CASE WHEN LOWER(status) = 'sakit' THEN tanggal END) as s,
-                COUNT(DISTINCT CASE WHEN LOWER(status) = 'izin' THEN tanggal END) as i,
-                COUNT(DISTINCT CASE WHEN LOWER(status) IN ('alfa', 'alpha') THEN tanggal END) as a
-            ")
-            ->groupBy('siswa_id')
-            ->get()
-            ->keyBy('siswa_id');
-
         $raporSettings = RaporSetting::instance();
+        $resolvedAttendanceMap = $archiveService->resolveAttendanceMapForStudents(
+            $students->pluck('id'),
+            $targetYear,
+            $semester,
+            $stsSummaries,
+            $raporSettings
+        );
+
+        $attendances = collect();
+        $effectiveAttendances = collect();
+        foreach ($resolvedAttendanceMap as $sid => $row) {
+            $smart = $row['smart'] ?? ['s' => 0, 'i' => 0, 'a' => 0];
+            $attendances->put($sid, (object) [
+                'siswa_id' => $sid,
+                's' => (int) ($smart['s'] ?? 0),
+                'i' => (int) ($smart['i'] ?? 0),
+                'a' => (int) ($smart['a'] ?? 0),
+            ]);
+            $effectiveAttendances->put($sid, (object) [
+                'siswa_id' => $sid,
+                's' => (int) ($row['s'] ?? 0),
+                'i' => (int) ($row['i'] ?? 0),
+                'a' => (int) ($row['a'] ?? 0),
+                'source' => $row['source'] ?? 'smart',
+            ]);
+        }
+
+        $globalAttendanceSource = ($raporSettings->sumber_absensi === 'manual') ? 'manual' : 'smart';
+        $classAttendanceSource = $stsSummaries
+            ->pluck('absensi_sumber')
+            ->first(fn ($v) => in_array($v, ['manual', 'smart'], true))
+            ?? $globalAttendanceSource;
+
         $ekskulOptions = $raporSettings->getEkstrakurikulerOptions();
         $defaultKokurikulerKegiatan = $raporSettings->kokurikuler_kegiatan ?: 'Kokurikuler Sekolah';
         $defaultDimensi = RaporArchiveService::defaultKokurikulerDimensi();
@@ -283,7 +307,10 @@ class CetakRaporController extends Controller
             'stsSummaries',
             'hasUasScores',
             'attendances',
+            'effectiveAttendances',
             'raporSettings',
+            'globalAttendanceSource',
+            'classAttendanceSource',
             'ekskulOptions',
             'defaultKokurikulerKegiatan',
             'defaultDimensi'
@@ -302,6 +329,13 @@ class CetakRaporController extends Controller
             'catatan' => 'array',
             'ekskul' => 'nullable|array',
             'kokurikuler' => 'nullable|array',
+            'absensi_sumber' => 'nullable|string|in:smart,manual',
+            'absensi_sakit' => 'nullable|array',
+            'absensi_sakit.*' => 'nullable|integer|min:0|max:365',
+            'absensi_izin' => 'nullable|array',
+            'absensi_izin.*' => 'nullable|integer|min:0|max:365',
+            'absensi_alfa' => 'nullable|array',
+            'absensi_alfa.*' => 'nullable|integer|min:0|max:365',
         ]);
 
         $tahunId = (int) $request->input('tahun_ajaran_id');
@@ -312,18 +346,33 @@ class CetakRaporController extends Controller
         $catatanList = $request->input('catatan', []);
         $ekskulInput = $request->input('ekskul', []);
         $kokurikulerInput = $request->input('kokurikuler', []);
+        $absensiSumber = $request->filled('absensi_sumber') ? $request->input('absensi_sumber') : null;
+        $absensiSakitInput = $request->input('absensi_sakit', []);
+        $absensiIzinInput = $request->input('absensi_izin', []);
+        $absensiAlfaInput = $request->input('absensi_alfa', []);
 
         $hasEkskulInput = $request->has('ekskul');
         $hasKokurikulerInput = $request->has('kokurikuler');
+        $hasAbsensiSakitInput = $request->has('absensi_sakit');
+        $hasAbsensiIzinInput = $request->has('absensi_izin');
+        $hasAbsensiAlfaInput = $request->has('absensi_alfa');
         $defaultKegiatan = RaporSetting::instance()->kokurikuler_kegiatan ?: 'Kokurikuler Sekolah';
 
         $allStudentIds = collect(array_keys($catatanList))
             ->merge(array_keys($ekskulInput))
             ->merge(array_keys($kokurikulerInput))
+            ->merge(array_keys($absensiSakitInput))
+            ->merge(array_keys($absensiIzinInput))
+            ->merge(array_keys($absensiAlfaInput))
             ->map(fn ($id) => (int) $id)
             ->filter()
             ->unique()
             ->values();
+
+        if ($absensiSumber !== null && $allStudentIds->isEmpty()) {
+            $allStudentIds = app(RaporArchiveService::class)
+                ->resolveCohortStudentIds($kelas, $tahunId, $semester);
+        }
 
         foreach ($allStudentIds as $siswaId) {
             $payload = ['kelas' => $kelas];
@@ -339,6 +388,25 @@ class CetakRaporController extends Controller
             if ($hasKokurikulerInput && array_key_exists($siswaId, $kokurikulerInput)) {
                 $rawKok = $kokurikulerInput[$siswaId] ?? [];
                 $payload['kokurikuler'] = RaporArchiveService::normalizeKokurikuler($rawKok, $defaultKegiatan);
+            }
+
+            if ($absensiSumber !== null) {
+                $payload['absensi_sumber'] = $absensiSumber;
+            }
+
+            if ($hasAbsensiSakitInput && array_key_exists($siswaId, $absensiSakitInput)) {
+                $rawS = $absensiSakitInput[$siswaId];
+                $payload['absensi_sakit'] = ($rawS === null || $rawS === '') ? 0 : max(0, (int) $rawS);
+            }
+
+            if ($hasAbsensiIzinInput && array_key_exists($siswaId, $absensiIzinInput)) {
+                $rawI = $absensiIzinInput[$siswaId];
+                $payload['absensi_izin'] = ($rawI === null || $rawI === '') ? 0 : max(0, (int) $rawI);
+            }
+
+            if ($hasAbsensiAlfaInput && array_key_exists($siswaId, $absensiAlfaInput)) {
+                $rawA = $absensiAlfaInput[$siswaId];
+                $payload['absensi_alfa'] = ($rawA === null || $rawA === '') ? 0 : max(0, (int) $rawA);
             }
 
             StudentStsSummary::updateOrCreate(
@@ -357,7 +425,7 @@ class CetakRaporController extends Controller
             'kelas' => $kelas,
             'tahun_ajaran_id' => $tahunId,
             'semester' => $semester,
-        ])->with('success', 'Catatan Wali Kelas, Kokurikuler, dan Ekstrakurikuler berhasil disimpan dan siap dicetak pada Lembar Rapor Siswa.');
+        ])->with('success', 'Catatan Wali Kelas, Absensi, Kokurikuler, dan Ekstrakurikuler berhasil disimpan dan siap dicetak pada Lembar Rapor Siswa.');
     }
 
     /**
@@ -381,18 +449,18 @@ class CetakRaporController extends Controller
             ->where('semester', $semester)
             ->first();
 
-        $att = AbsensiSiswa::where('siswa_id', $siswa->id)
-            ->selectRaw("
-                COUNT(DISTINCT CASE WHEN LOWER(status) = 'sakit' THEN tanggal END) as s,
-                COUNT(DISTINCT CASE WHEN LOWER(status) = 'izin' THEN tanggal END) as i,
-                COUNT(DISTINCT CASE WHEN LOWER(status) IN ('alfa', 'alpha') THEN tanggal END) as a
-            ")
-            ->first();
+        $targetYear = TahunAjaran::find($tahunId);
+        $resolvedAtt = app(RaporArchiveService::class)->resolveAttendanceForStudent(
+            $siswa->id,
+            $targetYear,
+            $semester,
+            $stsSummary
+        );
 
         $attendance = [
-            's' => (int) ($att->s ?? 0),
-            'i' => (int) ($att->i ?? 0),
-            'a' => (int) ($att->a ?? 0),
+            's' => (int) ($resolvedAtt['s'] ?? 0),
+            'i' => (int) ($resolvedAtt['i'] ?? 0),
+            'a' => (int) ($resolvedAtt['a'] ?? 0),
         ];
 
         $hasUasScores = app(GradingCalculationService::class)
@@ -484,6 +552,7 @@ class CetakRaporController extends Controller
             'stempel_sekolah' => 'nullable|image|mimes:png,jpg,jpeg,webp|max:5120',
             'remove_ttd_kepala_sekolah' => 'nullable|boolean',
             'remove_stempel_sekolah' => 'nullable|boolean',
+            'sumber_absensi' => 'nullable|string|in:smart,manual',
         ]);
 
         $settings = RaporSetting::instance();
@@ -499,6 +568,7 @@ class CetakRaporController extends Controller
             'ukuran_kertas' => $request->input('ukuran_kertas', 'A4'),
             'show_ranking' => $request->has('show_ranking'),
             'show_qr_code' => $request->has('show_qr_code'),
+            'sumber_absensi' => $request->input('sumber_absensi', $settings->sumber_absensi ?? 'smart'),
             'show_kkm' => $request->has('show_kkm'),
             'default_kkm' => $request->input('default_kkm', 75),
             'kota_pembagian' => $request->input('kota_pembagian', 'Tangerang Selatan'),

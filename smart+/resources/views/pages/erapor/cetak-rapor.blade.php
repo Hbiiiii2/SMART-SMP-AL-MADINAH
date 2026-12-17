@@ -30,7 +30,7 @@
         <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <a href="{{ route('erapor.cetak.catatan-wali', ['kelas' => $kelas, 'semester' => $semester, 'tahun_ajaran_id' => $targetYear->id]) }}" class="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-xs font-semibold text-gray-700 shadow-sm hover:bg-gray-50 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-700 transition">
                 <svg class="h-4 w-4 text-brand-600 dark:text-brand-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
-                Catatan, Kokurikuler &amp; Ekskul
+                Catatan, Absensi, Kokurikuler &amp; Ekskul
             </a>
             <a href="{{ route('erapor.capaian.index', ['kelas' => $kelas, 'semester' => $semester, 'tahun_ajaran_id' => $targetYear->id]) }}" class="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-2.5 text-xs font-semibold text-gray-700 shadow-sm hover:bg-gray-50 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-700 transition">
                 <svg class="h-4 w-4 text-emerald-600 dark:text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
@@ -209,6 +209,9 @@
                 <span class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium {{ $showQr ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300' : 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' }}">
                     QR Code: <strong>{{ $showQr ? 'Tampil' : 'Sembunyi' }}</strong>
                 </span>
+                <a href="{{ route('erapor.cetak.catatan-wali', ['kelas' => $kelas, 'semester' => $semester, 'tahun_ajaran_id' => $targetYear->id]) }}" class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition {{ ($activeAttendanceSource ?? 'smart') === 'manual' ? 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-900/30 dark:text-indigo-300' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:text-emerald-300' }}" title="Klik untuk ubah sumber atau input absensi rapor">
+                    Absensi: <strong>{{ ($activeAttendanceSource ?? 'smart') === 'manual' ? 'Input Manual' : 'Otomatis SMART+' }}</strong>
+                </a>
                 <span class="inline-flex items-center gap-1.5 rounded-lg bg-brand-50 px-3 py-1 text-xs font-medium text-brand-700 dark:bg-brand-900/30 dark:text-brand-300">
                     <span class="h-2 w-2 rounded-full bg-brand-500"></span>
                     {{ $jenisRapor === 'sts' ? 'Opsi 1: Rapor STS' : 'Opsi 2: Rapor UAS (2 Halaman)' }}

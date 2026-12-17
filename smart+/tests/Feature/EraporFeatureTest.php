@@ -1608,6 +1608,182 @@ class EraporFeatureTest extends TestCase
         \Illuminate\Support\Facades\Storage::disk('public')->assertMissing($oldTtdKepsek);
         \Illuminate\Support\Facades\Storage::disk('public')->assertMissing($oldTtdWali);
     }
+
+    public function test_manual_attendance_fallback_in_catatan_wali_kelas_overrides_smart_and_updates_rapor_archive_and_buku_induk(): void
+    {
+        \App\Models\RiwayatKelasSiswa::create([
+            'siswa_id' => $this->siswa->id,
+            'tahun_ajaran_id' => $this->tahun->id,
+            'semester' => 'Ganjil',
+            'kelas' => 'VII - Ibnu Taimiyah',
+            'status' => 'aktif',
+        ]);
+
+        $lokasi = \App\Models\Lokasi::create([
+            'nama' => 'Gedung Utama Test',
+            'latitude' => -6.2,
+            'longitude' => 106.8,
+            'radius' => 100,
+        ]);
+
+        $jadwal = \App\Models\Jadwal::create([
+            'tahun_ajaran_id' => $this->tahun->id,
+            'kelas' => 'VII - Ibnu Taimiyah',
+            'mata_pelajaran_id' => $this->mapel->id,
+            'guru_id' => $this->guru->id,
+            'lokasi_id' => $lokasi->id,
+            'hari' => 'Senin',
+            'jam_mulai' => '07:30',
+            'jam_selesai' => '09:00',
+        ]);
+
+        // Seed 1 Sakit in SMART+ AbsensiSiswa
+        \App\Models\AbsensiSiswa::create([
+            'siswa_id' => $this->siswa->id,
+            'jadwal_id' => $jadwal->id,
+            'tanggal' => '2026-08-10',
+            'status' => 'Sakit',
+        ]);
+
+        // 1. Homeroom teacher opens Catatan Wali Kelas page and sees SMART+ default + manual input fields
+        $formRes = $this->actingAs($this->teacherUser)
+            ->get('/erapor/cetak-rapor/catatan-wali-kelas?kelas=VII - Ibnu Taimiyah&tahun_ajaran_id=' . $this->tahun->id . '&semester=Ganjil');
+        $formRes->assertStatus(200)
+            ->assertSee('Sumber Data Absensi Rapor (Ketidakhadiran)')
+            ->assertSee('Input Manual di E-Rapor');
+
+        // 2. Save manual attendance (S=5, I=3, A=4)
+        $this->actingAs($this->teacherUser)->post('/erapor/cetak-rapor/catatan-wali-kelas', [
+            'kelas' => 'VII - Ibnu Taimiyah',
+            'tahun_ajaran_id' => $this->tahun->id,
+            'semester' => 'Ganjil',
+            'absensi_sumber' => 'manual',
+            'absensi_sakit' => [$this->siswa->id => 5],
+            'absensi_izin' => [$this->siswa->id => 3],
+            'absensi_alfa' => [$this->siswa->id => 4],
+            'catatan' => [$this->siswa->id => 'Kehadiran harap ditingkatkan.'],
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('student_sts_summaries', [
+            'siswa_id' => $this->siswa->id,
+            'tahun_ajaran_id' => $this->tahun->id,
+            'semester' => 'Ganjil',
+            'absensi_sumber' => 'manual',
+            'absensi_sakit' => 5,
+            'absensi_izin' => 3,
+            'absensi_alfa' => 4,
+        ]);
+
+        // 3. Cetak Rapor STS and UAS show 5 / 3 / 4
+        $stsRes = $this->actingAs($this->teacherUser)
+            ->get('/erapor/cetak-rapor/siswa/' . $this->siswa->id . '?jenis_rapor=sts&semester=Ganjil&tahun_ajaran_id=' . $this->tahun->id);
+        $stsRes->assertStatus(200);
+        $stsHtml = $stsRes->getContent();
+        $this->assertStringContainsString('5 Hari', $stsHtml);
+        $this->assertStringContainsString('3 Hari', $stsHtml);
+        $this->assertStringContainsString('4 Hari', $stsHtml);
+
+        $uasRes = $this->actingAs($this->teacherUser)
+            ->get('/erapor/cetak-rapor/siswa/' . $this->siswa->id . '?jenis_rapor=uas&semester=Ganjil&tahun_ajaran_id=' . $this->tahun->id);
+        $uasRes->assertStatus(200);
+        $uasHtml = $uasRes->getContent();
+        $this->assertStringContainsString('5 hari', $uasHtml);
+        $this->assertStringContainsString('3 hari', $uasHtml);
+        $this->assertStringContainsString('4 hari', $uasHtml);
+
+        // 4. Archive snapshot captures manual attendance (5/3/4)
+        $archiveService = app(\App\Services\RaporArchiveService::class);
+        $archive = $archiveService->archiveStudent($this->siswa, $this->tahun->id, 'Ganjil', 'uas', $this->adminUser->id);
+        $this->assertEquals(5, $archive->payload['attendance']['s']);
+        $this->assertEquals(3, $archive->payload['attendance']['i']);
+        $this->assertEquals(4, $archive->payload['attendance']['a']);
+        $this->assertEquals('manual', $archive->payload['attendance']['source']);
+
+        // 5. Buku Induk detail shows cumulative manual attendance (5/3/4)
+        $bukuIndukRes = $this->actingAs($this->adminUser)
+            ->get('/erapor/buku-induk/' . $this->siswa->id);
+        $bukuIndukRes->assertStatus(200)
+            ->assertSee('5 hari')
+            ->assertSee('3 hari')
+            ->assertSee('4 hari');
+
+        // 6. Switch back to SMART+ mode and verify automatic AbsensiSiswa counts apply (1/0/0)
+        $this->actingAs($this->teacherUser)->post('/erapor/cetak-rapor/catatan-wali-kelas', [
+            'kelas' => 'VII - Ibnu Taimiyah',
+            'tahun_ajaran_id' => $this->tahun->id,
+            'semester' => 'Ganjil',
+            'absensi_sumber' => 'smart',
+        ])->assertRedirect();
+
+        $stsSmartHtml = $this->actingAs($this->teacherUser)
+            ->get('/erapor/cetak-rapor/siswa/' . $this->siswa->id . '?jenis_rapor=sts&semester=Ganjil&tahun_ajaran_id=' . $this->tahun->id)
+            ->getContent();
+        $this->assertStringContainsString('1 Hari', $stsSmartHtml);
+        $this->assertStringContainsString('0 Hari', $stsSmartHtml);
+
+        // Synchronized archive also picks up the switched source (1/0/0)
+        $archive->refresh();
+        $this->assertEquals(1, $archive->payload['attendance']['s']);
+        $this->assertEquals(0, $archive->payload['attendance']['i']);
+        $this->assertEquals(0, $archive->payload['attendance']['a']);
+        $this->assertEquals('smart', $archive->payload['attendance']['source']);
+    }
+
+    public function test_global_default_sumber_absensi_setting_applies_when_student_summary_has_null_override(): void
+    {
+        $lokasi = \App\Models\Lokasi::create([
+            'nama' => 'Gedung Utama Global Test',
+            'latitude' => -6.2,
+            'longitude' => 106.8,
+            'radius' => 100,
+        ]);
+
+        $jadwal = \App\Models\Jadwal::create([
+            'tahun_ajaran_id' => $this->tahun->id,
+            'kelas' => 'VII - Ibnu Taimiyah',
+            'mata_pelajaran_id' => $this->mapel->id,
+            'guru_id' => $this->guru->id,
+            'lokasi_id' => $lokasi->id,
+            'hari' => 'Selasa',
+            'jam_mulai' => '07:30',
+            'jam_selesai' => '09:00',
+        ]);
+
+        \App\Models\AbsensiSiswa::create([
+            'siswa_id' => $this->siswa->id,
+            'jadwal_id' => $jadwal->id,
+            'tanggal' => '2026-08-12',
+            'status' => 'Izin',
+        ]);
+
+        \App\Models\StudentStsSummary::create([
+            'siswa_id' => $this->siswa->id,
+            'tahun_ajaran_id' => $this->tahun->id,
+            'semester' => 'Ganjil',
+            'kelas' => 'VII - Ibnu Taimiyah',
+            'absensi_sumber' => null,
+            'absensi_sakit' => 7,
+            'absensi_izin' => 2,
+            'absensi_alfa' => 1,
+        ]);
+
+        // Set global default sumber_absensi = manual in Pengaturan
+        $this->actingAs($this->adminUser)->post('/erapor/cetak-rapor/pengaturan', [
+            'kota_pembagian' => 'Tangerang Selatan',
+            'sumber_absensi' => 'manual',
+        ])->assertRedirect('/erapor/cetak-rapor/pengaturan');
+
+        $settings = RaporSetting::instance()->fresh();
+        $this->assertEquals('manual', $settings->sumber_absensi);
+
+        $resolved = app(\App\Services\RaporArchiveService::class)
+            ->resolveAttendanceForStudent($this->siswa->id, $this->tahun, 'Ganjil');
+
+        $this->assertEquals('manual', $resolved['source']);
+        $this->assertEquals(7, $resolved['s']);
+        $this->assertEquals(2, $resolved['i']);
+        $this->assertEquals(1, $resolved['a']);
+    }
 }
 
 

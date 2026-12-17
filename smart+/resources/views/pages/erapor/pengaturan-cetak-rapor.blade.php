@@ -279,6 +279,50 @@
                             </div>
                         </div>
 
+                        <!-- Opsi Sumber Data Absensi Rapor (SMART+ vs Manual E-Rapor) -->
+                        @php
+                            $currentSumberAbsensi = old('sumber_absensi', $raporSettings->sumber_absensi ?? 'smart');
+                        @endphp
+                        <div class="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/50 dark:border-indigo-900/40 dark:bg-indigo-950/20">
+                            <label class="block text-xs font-bold text-gray-800 dark:text-white mb-1 flex items-center justify-between">
+                                <span>Sumber Data Absensi Rapor (Ketidakhadiran)</span>
+                                <span class="text-[10px] text-indigo-600 dark:text-indigo-400 font-semibold uppercase">Default Sekolah</span>
+                            </label>
+                            <p class="text-[11px] text-gray-500 dark:text-gray-400 mb-2.5">
+                                Tentukan apakah nilai Sakit, Izin, dan Tanpa Keterangan di rapor diambil otomatis dari SMART+ atau diisi manual di E-Rapor.
+                            </p>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <label id="label_sumber_smart" class="flex items-start gap-2 p-2.5 rounded-xl border cursor-pointer transition text-xs {{ $currentSumberAbsensi === 'smart' ? 'border-brand-500 bg-brand-50/80 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300' : 'border-gray-200 bg-white text-gray-700 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-300' }}">
+                                    <input
+                                        type="radio"
+                                        name="sumber_absensi"
+                                        value="smart"
+                                        {{ $currentSumberAbsensi === 'smart' ? 'checked' : '' }}
+                                        onchange="toggleSumberAbsensiMode('smart')"
+                                        class="mt-0.5 h-4 w-4 text-brand-600 focus:ring-brand-500"
+                                    >
+                                    <div>
+                                        <div class="font-bold">Otomatis dari SMART+</div>
+                                        <div class="text-[10px] opacity-80 mt-0.5">Rekap harian siswa dari sistem presensi SMART+.</div>
+                                    </div>
+                                </label>
+                                <label id="label_sumber_manual" class="flex items-start gap-2 p-2.5 rounded-xl border cursor-pointer transition text-xs {{ $currentSumberAbsensi === 'manual' ? 'border-brand-500 bg-brand-50/80 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300' : 'border-gray-200 bg-white text-gray-700 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-300' }}">
+                                    <input
+                                        type="radio"
+                                        name="sumber_absensi"
+                                        value="manual"
+                                        {{ $currentSumberAbsensi === 'manual' ? 'checked' : '' }}
+                                        onchange="toggleSumberAbsensiMode('manual')"
+                                        class="mt-0.5 h-4 w-4 text-brand-600 focus:ring-brand-500"
+                                    >
+                                    <div>
+                                        <div class="font-bold">Input Manual di E-Rapor</div>
+                                        <div class="text-[10px] opacity-80 mt-0.5">Diisi langsung pada form Catatan Wali Kelas &amp; Absensi.</div>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
                         <!-- Opsi Tampilkan KKM (Kriteria Ketuntasan Minimal) -->
                         <div class="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/50 dark:border-emerald-900/40 dark:bg-emerald-950/20">
                             <div class="flex items-start gap-2.5">
@@ -910,6 +954,16 @@
         });
 
         alert(`KKM ${val} berhasil diterapkan ke ${count} rombel. Jangan lupa klik 'Simpan Semua Wali Kelas, KKM & TTD'!`);
+    }
+
+    function toggleSumberAbsensiMode(mode) {
+        const labelSmart = document.getElementById('label_sumber_smart');
+        const labelManual = document.getElementById('label_sumber_manual');
+        const activeCls = 'flex items-start gap-2 p-2.5 rounded-xl border cursor-pointer transition text-xs border-brand-500 bg-brand-50/80 text-brand-700 dark:bg-brand-950/40 dark:text-brand-300';
+        const idleCls = 'flex items-start gap-2 p-2.5 rounded-xl border cursor-pointer transition text-xs border-gray-200 bg-white text-gray-700 dark:bg-gray-800 dark:border-gray-700 dark:text-gray-300';
+
+        if (labelSmart) labelSmart.className = (mode === 'smart') ? activeCls : idleCls;
+        if (labelManual) labelManual.className = (mode === 'manual') ? activeCls : idleCls;
     }
 
     function toggleJudulRaporMode(mode) {

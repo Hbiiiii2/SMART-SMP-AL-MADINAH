@@ -77,29 +77,20 @@ class RecapStsController extends Controller
             ->get()
             ->keyBy('siswa_id');
 
-        // Fetch Attendance counts from SMART+ (Sakit, Izin, Alfa) per distinct date
+        // Fetch Attendance counts (supporting Manual E-Rapor fallback vs SMART+)
         $attendanceMap = [];
-        $attQuery = AbsensiSiswa::whereIn('siswa_id', $studentIds);
-        if ($selectedYear?->tanggal_mulai && $selectedYear?->tanggal_selesai) {
-            $attQuery->whereBetween('tanggal', [
-                \Carbon\Carbon::parse($selectedYear->tanggal_mulai)->toDateString(),
-                \Carbon\Carbon::parse($selectedYear->tanggal_selesai)->toDateString(),
-            ]);
-        }
-        $attResults = $attQuery->selectRaw("
-                siswa_id,
-                COUNT(DISTINCT CASE WHEN LOWER(status) = 'sakit' THEN tanggal END) as s,
-                COUNT(DISTINCT CASE WHEN LOWER(status) = 'izin' THEN tanggal END) as i,
-                COUNT(DISTINCT CASE WHEN LOWER(status) IN ('alfa', 'alpha') THEN tanggal END) as a
-            ")
-            ->groupBy('siswa_id')
-            ->get();
+        $resolvedAttMap = app(\App\Services\RaporArchiveService::class)->resolveAttendanceMapForStudents(
+            $studentIds,
+            $selectedYear,
+            $semester,
+            $stsSummaries
+        );
 
-        foreach ($attResults as $ar) {
-            $attendanceMap[$ar->siswa_id] = [
-                'sakit' => (int) $ar->s,
-                'izin' => (int) $ar->i,
-                'alfa' => (int) $ar->a,
+        foreach ($resolvedAttMap as $sid => $row) {
+            $attendanceMap[$sid] = [
+                'sakit' => (int) ($row['s'] ?? 0),
+                'izin' => (int) ($row['i'] ?? 0),
+                'alfa' => (int) ($row['a'] ?? 0),
             ];
         }
 

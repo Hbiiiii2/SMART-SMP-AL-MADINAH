@@ -164,17 +164,16 @@ class BukuIndukController extends Controller
                 ->isNotEmpty();
         }
 
-        $attResults = AbsensiSiswa::where('siswa_id', $siswa->id)
-            ->selectRaw("
-                COUNT(DISTINCT CASE WHEN LOWER(status) = 'sakit' THEN tanggal END) as s,
-                COUNT(DISTINCT CASE WHEN LOWER(status) = 'izin' THEN tanggal END) as i,
-                COUNT(DISTINCT CASE WHEN LOWER(status) IN ('alfa', 'alpha') THEN tanggal END) as a
-            ")
-            ->first();
+        $archiveService = app(RaporArchiveService::class);
+        $attResults = $archiveService->resolveCumulativeAttendanceForStudent(
+            $siswa->id,
+            $periods,
+            $stsSummaries
+        );
 
         $schoolSettings = PengaturanSekolah::first();
 
-        $transcriptData = app(RaporArchiveService::class)->resolveTranscriptDataForStudent(
+        $transcriptData = $archiveService->resolveTranscriptDataForStudent(
             $siswa,
             $periods,
             $allSummaries,

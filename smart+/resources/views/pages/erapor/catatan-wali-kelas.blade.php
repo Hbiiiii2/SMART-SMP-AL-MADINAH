@@ -16,9 +16,9 @@
                 <span class="text-xs text-gray-400">•</span>
                 <span class="text-xs text-gray-500 dark:text-gray-400">SMP Al Madinah</span>
             </div>
-            <h2 class="mt-1 text-2xl font-bold text-gray-800 dark:text-white">Form Input Catatan Wali Kelas</h2>
+            <h2 class="mt-1 text-2xl font-bold text-gray-800 dark:text-white">Form Input Catatan Wali Kelas, Absensi, Kokurikuler &amp; Ekstrakurikuler</h2>
             <p class="text-sm text-gray-500 dark:text-gray-400">
-                Input catatan bimbingan, motivasi, dan apresiasi wali kelas untuk lembar rapor resmi siswa kelas <span class="font-semibold text-brand-600 dark:text-brand-400">{{ $kelas }}</span>.
+                Input catatan bimbingan, ketidakhadiran (manual atau otomatis SMART+), kokurikuler, dan ekstrakurikuler untuk lembar rapor resmi siswa kelas <span class="font-semibold text-brand-600 dark:text-brand-400">{{ $kelas }}</span>.
             </p>
         </div>
 
@@ -122,6 +122,10 @@
         <input type="hidden" name="semester" value="{{ $semester }}">
 
         <div class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-800 dark:bg-white/[0.03]">
+            @php
+                $selectedAbsensiSource = old('absensi_sumber', $classAttendanceSource ?? $globalAttendanceSource ?? 'smart');
+                $defaultGlobalLabel = ($globalAttendanceSource ?? 'smart') === 'manual' ? 'Input Manual di E-Rapor' : 'Otomatis dari SMART+';
+            @endphp
             <div class="border-b border-gray-100 px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 dark:border-gray-800">
                 <div>
                     <h3 class="text-base font-bold text-gray-800 dark:text-white">Daftar Siswa Kelas {{ $kelas }}</h3>
@@ -130,8 +134,40 @@
                 @unless(auth()->user()?->isAkunDemo())
                     <button type="submit" class="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 transition">
                         <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                        Simpan Semua Catatan
+                        Simpan Semua Data
                     </button>
+                @endunless
+            </div>
+
+            <!-- Sumber Data Absensi (SMART+ vs Input Manual E-Rapor) -->
+            <div class="border-b border-gray-100 bg-indigo-50/40 px-6 py-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 dark:border-gray-800 dark:bg-indigo-950/20">
+                <div class="flex flex-col sm:flex-row sm:items-center gap-3">
+                    <div>
+                        <div class="text-xs font-bold text-gray-800 dark:text-white">Sumber Data Absensi Rapor (Ketidakhadiran)</div>
+                        <div class="text-[11px] text-gray-500 dark:text-gray-400">Default Sekolah: <span class="font-semibold">{{ $defaultGlobalLabel }}</span></div>
+                    </div>
+                    @unless(auth()->user()?->isAkunDemo())
+                        <div class="flex flex-wrap items-center gap-2">
+                            <label id="pill_absensi_smart" class="inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer transition {{ $selectedAbsensiSource === 'smart' ? 'border-brand-500 bg-white text-brand-700 shadow-2xs dark:bg-gray-800 dark:text-brand-300' : 'border-gray-200 bg-white/70 text-gray-600 dark:border-gray-700 dark:bg-gray-900/50 dark:text-gray-300' }}">
+                                <input type="radio" name="absensi_sumber" value="smart" {{ $selectedAbsensiSource === 'smart' ? 'checked' : '' }} onchange="toggleAbsensiMode('smart')" class="h-3.5 w-3.5 text-brand-600 focus:ring-brand-500">
+                                <span>Otomatis dari SMART+</span>
+                            </label>
+                            <label id="pill_absensi_manual" class="inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer transition {{ $selectedAbsensiSource === 'manual' ? 'border-brand-500 bg-white text-brand-700 shadow-2xs dark:bg-gray-800 dark:text-brand-300' : 'border-gray-200 bg-white/70 text-gray-600 dark:border-gray-700 dark:bg-gray-900/50 dark:text-gray-300' }}">
+                                <input type="radio" name="absensi_sumber" value="manual" {{ $selectedAbsensiSource === 'manual' ? 'checked' : '' }} onchange="toggleAbsensiMode('manual')" class="h-3.5 w-3.5 text-brand-600 focus:ring-brand-500">
+                                <span>Input Manual di E-Rapor</span>
+                            </label>
+                        </div>
+                    @endunless
+                </div>
+                @unless(auth()->user()?->isAkunDemo())
+                    <div id="absensi_manual_tools" class="flex flex-wrap items-center gap-2" style="{{ $selectedAbsensiSource === 'manual' ? '' : 'display: none;' }}">
+                        <button type="button" onclick="copySmartAttendanceToManual()" class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-800 dark:bg-gray-800 dark:text-indigo-300 dark:hover:bg-gray-700 transition">
+                            Salin dari SMART+
+                        </button>
+                        <button type="button" onclick="resetManualAttendanceToZero()" class="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700 transition">
+                            Reset ke 0
+                        </button>
+                    </div>
                 @endunless
             </div>
 
@@ -141,7 +177,7 @@
                         <tr>
                             <th class="px-4 py-3.5 text-center w-12">No</th>
                             <th class="px-4 py-3.5 min-w-[220px]">Nama & Identitas Siswa</th>
-                            <th class="px-4 py-3.5 text-center min-w-[140px]">Akademik & Presensi</th>
+                            <th class="px-4 py-3.5 text-center min-w-[205px]">Akademik &amp; Ketidakhadiran (S/I/A)</th>
                             <th class="px-4 py-3.5 min-w-[420px]">Catatan Wali Kelas (Rapor Resmi)</th>
                         </tr>
                     </thead>
@@ -150,6 +186,10 @@
                                 @php
                                 $sts = $stsSummaries->get($s->id);
                                 $att = $attendances->get($s->id);
+                                $effectiveAtt = ($effectiveAttendances ?? collect())->get($s->id);
+                                $manualSakit = old('absensi_sakit.' . $s->id, $sts?->absensi_sakit ?? 0);
+                                $manualIzin = old('absensi_izin.' . $s->id, $sts?->absensi_izin ?? 0);
+                                $manualAlfa = old('absensi_alfa.' . $s->id, $sts?->absensi_alfa ?? 0);
                                 $ekskulRows = old('ekskul.' . $s->id, is_array($sts?->ekstrakurikuler) ? $sts->ekstrakurikuler : []);
                                 $kokRaw = old('kokurikuler.' . $s->id, is_array($sts?->kokurikuler) ? $sts->kokurikuler : []);
                                 $kokKegiatan = trim((string) ($kokRaw['kegiatan'] ?? ($defaultKokurikulerKegiatan ?? 'Festival Bahasa')));
@@ -173,7 +213,7 @@
                                     $defaultSuggestion = "Tingkatkan motivasi dan waktu belajar di rumah. Jangan ragu berdiskusi dengan guru pengampu mata pelajaran jika menemui kesulitan materi.";
                                 }
 
-                                if (($att?->a ?? 0) >= 3) {
+                                if (($effectiveAtt?->a ?? $att?->a ?? 0) >= 3) {
                                     $defaultSuggestion .= " Mohon lebih memperhatikan kehadiran di sekolah dan kurangi ketidakhadiran tanpa keterangan.";
                                 }
                             @endphp
@@ -199,7 +239,7 @@
                                     </div>
                                 </td>
                                 <td class="px-4 py-3 align-top pt-4 text-center">
-                                    <div class="inline-flex flex-col items-center gap-1">
+                                    <div class="inline-flex flex-col items-center gap-1.5 w-full">
                                         @if($rataRata !== null)
                                             <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300 text-xs font-bold">
                                                 Nilai: {{ number_format($rataRata, 1) }}
@@ -211,10 +251,65 @@
                                             <span class="text-xs text-gray-400 italic">Belum ada nilai</span>
                                         @endif
 
-                                        <div class="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-1 mt-0.5">
-                                            <span title="Sakit" class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 font-medium">S: {{ $att->s ?? 0 }}</span>
-                                            <span title="Izin" class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 font-medium">I: {{ $att->i ?? 0 }}</span>
-                                            <span title="Alpha" class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300 font-medium">A: {{ $att->a ?? 0 }}</span>
+                                        <!-- Mode Otomatis SMART+ -->
+                                        <div class="absensi-smart-view flex flex-col items-center gap-1 mt-0.5" style="{{ $selectedAbsensiSource === 'smart' ? '' : 'display: none;' }}">
+                                            <div class="text-[11px] text-gray-500 dark:text-gray-400 flex items-center gap-1">
+                                                <span title="Sakit" class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 font-medium">S: {{ $att->s ?? 0 }}</span>
+                                                <span title="Izin" class="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300 font-medium">I: {{ $att->i ?? 0 }}</span>
+                                                <span title="Alpha" class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300 font-medium">A: {{ $att->a ?? 0 }}</span>
+                                            </div>
+                                            <span class="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium">Otomatis SMART+</span>
+                                        </div>
+
+                                        <!-- Mode Input Manual E-Rapor -->
+                                        <div class="absensi-manual-view w-full max-w-[185px] mt-0.5" style="{{ $selectedAbsensiSource === 'manual' ? '' : 'display: none;' }}">
+                                            <div class="grid grid-cols-3 gap-1.5">
+                                                <div>
+                                                    <label class="block text-[10px] font-bold text-amber-700 dark:text-amber-300 mb-0.5">S</label>
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        max="365"
+                                                        name="absensi_sakit[{{ $s->id }}]"
+                                                        value="{{ $manualSakit }}"
+                                                        data-smart-val="{{ $att->s ?? 0 }}"
+                                                        {{ auth()->user()?->isAkunDemo() ? 'readonly' : '' }}
+                                                        class="absensi-manual-input w-full rounded-lg border border-gray-300 px-1.5 py-1 text-center text-xs font-mono font-bold text-gray-800 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                                                        title="Sakit (Manual)"
+                                                    >
+                                                </div>
+                                                <div>
+                                                    <label class="block text-[10px] font-bold text-blue-700 dark:text-blue-300 mb-0.5">I</label>
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        max="365"
+                                                        name="absensi_izin[{{ $s->id }}]"
+                                                        value="{{ $manualIzin }}"
+                                                        data-smart-val="{{ $att->i ?? 0 }}"
+                                                        {{ auth()->user()?->isAkunDemo() ? 'readonly' : '' }}
+                                                        class="absensi-manual-input w-full rounded-lg border border-gray-300 px-1.5 py-1 text-center text-xs font-mono font-bold text-gray-800 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                                                        title="Izin (Manual)"
+                                                    >
+                                                </div>
+                                                <div>
+                                                    <label class="block text-[10px] font-bold text-rose-700 dark:text-rose-300 mb-0.5">A</label>
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        max="365"
+                                                        name="absensi_alfa[{{ $s->id }}]"
+                                                        value="{{ $manualAlfa }}"
+                                                        data-smart-val="{{ $att->a ?? 0 }}"
+                                                        {{ auth()->user()?->isAkunDemo() ? 'readonly' : '' }}
+                                                        class="absensi-manual-input w-full rounded-lg border border-gray-300 px-1.5 py-1 text-center text-xs font-mono font-bold text-gray-800 dark:bg-gray-800 dark:border-gray-700 dark:text-white"
+                                                        title="Tanpa Keterangan / Alfa (Manual)"
+                                                    >
+                                                </div>
+                                            </div>
+                                            <div class="mt-1 text-[10px] text-gray-400 dark:text-gray-500">
+                                                SMART+: S {{ $att->s ?? 0 }} · I {{ $att->i ?? 0 }} · A {{ $att->a ?? 0 }}
+                                            </div>
                                         </div>
                                     </div>
                                 </td>
@@ -501,6 +596,43 @@
         setTimeout(() => {
             element.classList.remove('ring-2', 'ring-purple-400', 'bg-purple-50/30');
         }, 1200);
+    }
+
+    function toggleAbsensiMode(mode) {
+        const smartViews = document.querySelectorAll('.absensi-smart-view');
+        const manualViews = document.querySelectorAll('.absensi-manual-view');
+        const tools = document.getElementById('absensi_manual_tools');
+        const pillSmart = document.getElementById('pill_absensi_smart');
+        const pillManual = document.getElementById('pill_absensi_manual');
+        const activeClass = 'inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer transition border-brand-500 bg-white text-brand-700 shadow-2xs dark:bg-gray-800 dark:text-brand-300';
+        const idleClass = 'inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold cursor-pointer transition border-gray-200 bg-white/70 text-gray-600 dark:border-gray-700 dark:bg-gray-900/50 dark:text-gray-300';
+
+        smartViews.forEach(el => {
+            el.style.display = (mode === 'smart') ? '' : 'none';
+        });
+        manualViews.forEach(el => {
+            el.style.display = (mode === 'manual') ? '' : 'none';
+        });
+        if (tools) tools.style.display = (mode === 'manual') ? '' : 'none';
+        if (pillSmart) pillSmart.className = (mode === 'smart') ? activeClass : idleClass;
+        if (pillManual) pillManual.className = (mode === 'manual') ? activeClass : idleClass;
+    }
+
+    function copySmartAttendanceToManual() {
+        document.querySelectorAll('.absensi-manual-input').forEach(input => {
+            const smartVal = input.getAttribute('data-smart-val');
+            if (smartVal !== null) {
+                input.value = smartVal;
+                flashHighlight(input);
+            }
+        });
+    }
+
+    function resetManualAttendanceToZero() {
+        document.querySelectorAll('.absensi-manual-input').forEach(input => {
+            input.value = 0;
+            flashHighlight(input);
+        });
     }
 
     function applyKokurikulerTemplateAll() {

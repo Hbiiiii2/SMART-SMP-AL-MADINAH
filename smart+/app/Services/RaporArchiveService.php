@@ -166,6 +166,146 @@ class RaporArchiveService
     }
 
     /**
+     * Resolve effective attendance (Sakit, Izin, Alfa) for a list of students in a period.
+     * Supports per-student/class override ('manual' vs 'smart') falling back to global RaporSetting::sumber_absensi.
+     */
+    public function resolveAttendanceMapForStudents(
+        $studentIds,
+        ?TahunAjaran $year,
+        string $semester,
+        ?Collection $stsSummaries = null,
+        ?RaporSetting $raporSettings = null
+    ): array {
+        $ids = collect($studentIds)->filter()->unique()->values();
+        if ($ids->isEmpty()) {
+            return [];
+        }
+
+        $attQuery = AbsensiSiswa::whereIn('siswa_id', $ids);
+        $dateRange = $this->resolveSemesterDateRange($year, $semester);
+        if ($dateRange !== null) {
+            $attQuery->whereBetween('tanggal', $dateRange);
+        }
+
+        $smartMap = $attQuery->selectRaw("
+                siswa_id,
+                COUNT(DISTINCT CASE WHEN LOWER(status) = 'sakit' THEN tanggal END) as s,
+                COUNT(DISTINCT CASE WHEN LOWER(status) = 'izin' THEN tanggal END) as i,
+                COUNT(DISTINCT CASE WHEN LOWER(status) IN ('alfa', 'alpha') THEN tanggal END) as a
+            ")
+            ->groupBy('siswa_id')
+            ->get()
+            ->keyBy('siswa_id');
+
+        if ($stsSummaries === null && $year?->id) {
+            $stsSummaries = StudentStsSummary::whereIn('siswa_id', $ids)
+                ->where('tahun_ajaran_id', $year->id)
+                ->where('semester', $semester)
+                ->get()
+                ->keyBy('siswa_id');
+        }
+
+        $settings = $raporSettings ?? RaporSetting::instance();
+        $globalMode = ($settings->sumber_absensi === 'manual') ? 'manual' : 'smart';
+
+        $result = [];
+        foreach ($ids as $sid) {
+            $smartRow = $smartMap->get($sid);
+            $smart = [
+                's' => (int) ($smartRow->s ?? 0),
+                'i' => (int) ($smartRow->i ?? 0),
+                'a' => (int) ($smartRow->a ?? 0),
+            ];
+
+            $sum = $stsSummaries?->get($sid);
+            $source = in_array($sum?->absensi_sumber, ['manual', 'smart'], true)
+                ? $sum->absensi_sumber
+                : $globalMode;
+
+            if ($source === 'manual') {
+                $s = (int) ($sum?->absensi_sakit ?? 0);
+                $i = (int) ($sum?->absensi_izin ?? 0);
+                $a = (int) ($sum?->absensi_alfa ?? 0);
+            } else {
+                $s = $smart['s'];
+                $i = $smart['i'];
+                $a = $smart['a'];
+            }
+
+            $result[$sid] = [
+                's' => $s,
+                'i' => $i,
+                'a' => $a,
+                'sakit' => $s,
+                'izin' => $i,
+                'alfa' => $a,
+                'source' => $source,
+                'smart' => $smart,
+            ];
+        }
+
+        return $result;
+    }
+
+    /**
+     * Resolve effective attendance (Sakit, Izin, Alfa) for a single student in a period.
+     */
+    public function resolveAttendanceForStudent(
+        int $siswaId,
+        ?TahunAjaran $year,
+        string $semester,
+        ?StudentStsSummary $stsSummary = null,
+        ?RaporSetting $raporSettings = null
+    ): array {
+        $settings = $raporSettings ?? RaporSetting::instance();
+        $globalMode = ($settings->sumber_absensi === 'manual') ? 'manual' : 'smart';
+        $summaries = $stsSummary !== null ? collect([$siswaId => $stsSummary]) : null;
+        $map = $this->resolveAttendanceMapForStudents([$siswaId], $year, $semester, $summaries, $settings);
+
+        return $map[$siswaId] ?? [
+            's' => 0,
+            'i' => 0,
+            'a' => 0,
+            'sakit' => 0,
+            'izin' => 0,
+            'alfa' => 0,
+            'source' => $globalMode,
+            'smart' => ['s' => 0, 'i' => 0, 'a' => 0],
+        ];
+    }
+
+    /**
+     * Resolve cumulative attendance (Sakit, Izin, Alfa) across multiple periods for Buku Induk.
+     */
+    public function resolveCumulativeAttendanceForStudent(
+        int $siswaId,
+        Collection $periods,
+        ?Collection $stsSummariesByKey = null,
+        ?RaporSetting $raporSettings = null
+    ): object {
+        $settings = $raporSettings ?? RaporSetting::instance();
+        $totalS = 0;
+        $totalI = 0;
+        $totalA = 0;
+
+        foreach ($periods as $p) {
+            $year = $p->tahunAjaran ?? TahunAjaran::find($p->tahun_ajaran_id);
+            $sem = (string) $p->semester;
+            $sum = $stsSummariesByKey?->get("{$p->tahun_ajaran_id}_{$sem}");
+            $att = $this->resolveAttendanceForStudent($siswaId, $year, $sem, $sum, $settings);
+            $totalS += (int) ($att['s'] ?? 0);
+            $totalI += (int) ($att['i'] ?? 0);
+            $totalA += (int) ($att['a'] ?? 0);
+        }
+
+        return (object) [
+            's' => $totalS,
+            'i' => $totalI,
+            'a' => $totalA,
+        ];
+    }
+
+    /**
      * Normalize Ekstrakurikuler entries (up to 8 rows).
      */
     public static function normalizeEkstrakurikuler($raw): array
@@ -374,17 +514,19 @@ class RaporArchiveService
             ->where('semester', $semester)
             ->first();
 
-        $attQuery = AbsensiSiswa::where('siswa_id', $siswa->id);
-        $dateRange = $this->resolveSemesterDateRange($targetYear, $semester);
-        if ($dateRange !== null) {
-            $attQuery->whereBetween('tanggal', $dateRange);
-        }
-        $attendance = $attQuery->selectRaw("
-                COUNT(DISTINCT CASE WHEN LOWER(status) = 'sakit' THEN tanggal END) as s,
-                COUNT(DISTINCT CASE WHEN LOWER(status) = 'izin' THEN tanggal END) as i,
-                COUNT(DISTINCT CASE WHEN LOWER(status) IN ('alfa', 'alpha') THEN tanggal END) as a
-            ")
-            ->first();
+        $resolvedAttendance = $this->resolveAttendanceForStudent(
+            $siswa->id,
+            $targetYear,
+            $semester,
+            $stsSummary,
+            $raporSettings
+        );
+        $attendance = (object) [
+            's' => (int) ($resolvedAttendance['s'] ?? 0),
+            'i' => (int) ($resolvedAttendance['i'] ?? 0),
+            'a' => (int) ($resolvedAttendance['a'] ?? 0),
+            'source' => $resolvedAttendance['source'] ?? 'smart',
+        ];
 
         $homeroom = ClassHomeroom::where('kelas', $kelasHistoris)
             ->where('tahun_ajaran_id', $tahunAjaranId)
@@ -675,6 +817,7 @@ class RaporArchiveService
                 's' => (int) ($attendance->s ?? 0),
                 'i' => (int) ($attendance->i ?? 0),
                 'a' => (int) ($attendance->a ?? 0),
+                'source' => $attendance->source ?? 'smart',
             ],
         ];
     }

@@ -138,18 +138,17 @@ class EraporExportService
             $sheet->setCellValue($avgCol . $currentRow, $avgVal !== null ? (float) $avgVal : '-');
             $sheet->setCellValue($rankCol . $currentRow, $rankVal ?? '-');
 
-            // Fetch Attendance Counts directly from SMART+
-            $attCounts = AbsensiSiswa::where('siswa_id', $siswa->id)
-                ->selectRaw("
-                    COUNT(DISTINCT CASE WHEN LOWER(status) = 'sakit' THEN tanggal END) as s,
-                    COUNT(DISTINCT CASE WHEN LOWER(status) = 'izin' THEN tanggal END) as i,
-                    COUNT(DISTINCT CASE WHEN LOWER(status) IN ('alfa', 'alpha') THEN tanggal END) as a
-                ")
-                ->first();
+            // Fetch Attendance Counts (Manual E-Rapor fallback vs SMART+)
+            $resolvedAtt = app(RaporArchiveService::class)->resolveAttendanceForStudent(
+                $siswa->id,
+                $tahunAjaran,
+                $semester,
+                $stsSummary
+            );
 
-            $sheet->setCellValue($sakitCol . $currentRow, (int) ($attCounts->s ?? 0));
-            $sheet->setCellValue($izinCol . $currentRow, (int) ($attCounts->i ?? 0));
-            $sheet->setCellValue($alfaCol . $currentRow, (int) ($attCounts->a ?? 0));
+            $sheet->setCellValue($sakitCol . $currentRow, (int) ($resolvedAtt['s'] ?? 0));
+            $sheet->setCellValue($izinCol . $currentRow, (int) ($resolvedAtt['i'] ?? 0));
+            $sheet->setCellValue($alfaCol . $currentRow, (int) ($resolvedAtt['a'] ?? 0));
 
             $currentRow++;
         }
@@ -356,16 +355,21 @@ class EraporExportService
         $sheet->setCellValue('B' . $attRow, 'Kehadiran (Sakit / Izin / Alfa)');
         $sheet->getStyle('B' . $attRow)->getFont()->setBold(true);
 
-        foreach ($periodColMap as $pInfo) {
-            $att = AbsensiSiswa::where('siswa_id', $siswa->id)
-                ->selectRaw("
-                    COUNT(DISTINCT CASE WHEN LOWER(status) = 'sakit' THEN tanggal END) as s,
-                    COUNT(DISTINCT CASE WHEN LOWER(status) = 'izin' THEN tanggal END) as i,
-                    COUNT(DISTINCT CASE WHEN LOWER(status) IN ('alfa', 'alpha') THEN tanggal END) as a
-                ")
-                ->first();
+        $archiveService = app(RaporArchiveService::class);
+        $yearModels = TahunAjaran::whereIn('id', collect($periodColMap)->pluck('tahun_ajaran_id'))->get()->keyBy('id');
 
-            $sheet->setCellValue($pInfo['col'] . $attRow, "{$att->s} / {$att->i} / {$att->a}");
+        foreach ($periodColMap as $pInfo) {
+            $sumRec = $stsSummaries->where('tahun_ajaran_id', $pInfo['tahun_ajaran_id'])
+                ->where('semester', $pInfo['semester'])
+                ->first();
+            $att = $archiveService->resolveAttendanceForStudent(
+                $siswa->id,
+                $yearModels->get($pInfo['tahun_ajaran_id']),
+                (string) $pInfo['semester'],
+                $sumRec
+            );
+
+            $sheet->setCellValue($pInfo['col'] . $attRow, "{$att['s']} / {$att['i']} / {$att['a']}");
             $sheet->getStyle($pInfo['col'] . $attRow)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
         }
         $sheet->setCellValue($avgCol . $attRow, '-');

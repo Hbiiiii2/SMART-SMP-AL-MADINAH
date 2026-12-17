@@ -38,6 +38,7 @@ class RaporSetting extends Model
         'ukuran_kertas',
         'show_ranking',
         'show_qr_code',
+        'sumber_absensi',
         'show_kkm',
         'default_kkm',
         'kota_pembagian',
@@ -73,6 +74,7 @@ class RaporSetting extends Model
                 $missingPaper = !Schema::hasColumn('rapor_settings', 'ukuran_kertas');
                 $missingRanking = !Schema::hasColumn('rapor_settings', 'show_ranking');
                 $missingShowQr = !Schema::hasColumn('rapor_settings', 'show_qr_code');
+                $missingSumberAbsensi = !Schema::hasColumn('rapor_settings', 'sumber_absensi');
                 $missingShowKkm = !Schema::hasColumn('rapor_settings', 'show_kkm');
                 $missingDefaultKkm = !Schema::hasColumn('rapor_settings', 'default_kkm');
                 $missingTipeJudul = !Schema::hasColumn('rapor_settings', 'tipe_judul_rapor');
@@ -81,8 +83,8 @@ class RaporSetting extends Model
                 $missingEkskulList = !Schema::hasColumn('rapor_settings', 'daftar_ekstrakurikuler');
                 $missingKokurikuler = !Schema::hasColumn('rapor_settings', 'kokurikuler_kegiatan');
 
-                if ($missingPaper || $missingRanking || $missingShowQr || $missingShowKkm || $missingDefaultKkm || $missingTipeJudul || $missingJudulSts || $missingJudulAkhir || $missingEkskulList || $missingKokurikuler) {
-                    Schema::table('rapor_settings', function (Blueprint $table) use ($missingPaper, $missingRanking, $missingShowQr, $missingShowKkm, $missingDefaultKkm, $missingTipeJudul, $missingJudulSts, $missingJudulAkhir, $missingEkskulList, $missingKokurikuler) {
+                if ($missingPaper || $missingRanking || $missingShowQr || $missingSumberAbsensi || $missingShowKkm || $missingDefaultKkm || $missingTipeJudul || $missingJudulSts || $missingJudulAkhir || $missingEkskulList || $missingKokurikuler) {
+                    Schema::table('rapor_settings', function (Blueprint $table) use ($missingPaper, $missingRanking, $missingShowQr, $missingSumberAbsensi, $missingShowKkm, $missingDefaultKkm, $missingTipeJudul, $missingJudulSts, $missingJudulAkhir, $missingEkskulList, $missingKokurikuler) {
                         if ($missingPaper) {
                             $table->string('ukuran_kertas', 20)->default('A4')->after('show_fase');
                         }
@@ -91,6 +93,9 @@ class RaporSetting extends Model
                         }
                         if ($missingShowQr) {
                             $table->boolean('show_qr_code')->default(true);
+                        }
+                        if ($missingSumberAbsensi) {
+                            $table->string('sumber_absensi', 20)->default('smart');
                         }
                         if ($missingShowKkm) {
                             $table->boolean('show_kkm')->default(false);
@@ -120,13 +125,29 @@ class RaporSetting extends Model
             if (Schema::hasTable('student_sts_summaries')) {
                 $missingKokurikulerSum = !Schema::hasColumn('student_sts_summaries', 'kokurikuler');
                 $missingEkskulSum = !Schema::hasColumn('student_sts_summaries', 'ekstrakurikuler');
-                if ($missingKokurikulerSum || $missingEkskulSum) {
-                    Schema::table('student_sts_summaries', function (Blueprint $table) use ($missingKokurikulerSum, $missingEkskulSum) {
+                $missingAbsensiSumber = !Schema::hasColumn('student_sts_summaries', 'absensi_sumber');
+                $missingAbsensiSakit = !Schema::hasColumn('student_sts_summaries', 'absensi_sakit');
+                $missingAbsensiIzin = !Schema::hasColumn('student_sts_summaries', 'absensi_izin');
+                $missingAbsensiAlfa = !Schema::hasColumn('student_sts_summaries', 'absensi_alfa');
+                if ($missingKokurikulerSum || $missingEkskulSum || $missingAbsensiSumber || $missingAbsensiSakit || $missingAbsensiIzin || $missingAbsensiAlfa) {
+                    Schema::table('student_sts_summaries', function (Blueprint $table) use ($missingKokurikulerSum, $missingEkskulSum, $missingAbsensiSumber, $missingAbsensiSakit, $missingAbsensiIzin, $missingAbsensiAlfa) {
                         if ($missingKokurikulerSum) {
                             $table->json('kokurikuler')->nullable();
                         }
                         if ($missingEkskulSum) {
                             $table->json('ekstrakurikuler')->nullable();
+                        }
+                        if ($missingAbsensiSumber) {
+                            $table->string('absensi_sumber', 20)->nullable();
+                        }
+                        if ($missingAbsensiSakit) {
+                            $table->unsignedSmallInteger('absensi_sakit')->nullable();
+                        }
+                        if ($missingAbsensiIzin) {
+                            $table->unsignedSmallInteger('absensi_izin')->nullable();
+                        }
+                        if ($missingAbsensiAlfa) {
+                            $table->unsignedSmallInteger('absensi_alfa')->nullable();
                         }
                     });
                 }
@@ -158,6 +179,7 @@ class RaporSetting extends Model
                 'fase_text' => 'Fase D',
                 'ukuran_kertas' => 'A4',
                 'show_ranking' => true,
+                'sumber_absensi' => 'smart',
                 'show_kkm' => false,
                 'default_kkm' => 75.00,
                 'kota_pembagian' => 'Bogor',
@@ -177,6 +199,7 @@ class RaporSetting extends Model
                 'fase_text' => 'Fase D',
                 'ukuran_kertas' => 'A4',
                 'show_ranking' => true,
+                'sumber_absensi' => 'smart',
                 'kota_pembagian' => 'Bogor',
                 'header_yayasan' => 'YAYASAN KELUARGA BESAR MASYARAKAT BANTEN (KKMB)',
                 'header_sekolah' => 'SMP AL - MADINAH ISLAMIC CENTER',
